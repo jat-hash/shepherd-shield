@@ -116,6 +116,17 @@ export default function MinimizedAppBar({ children }) {
     }
   }, []);
 
+  // Like a navigation app: leaving the app keeps the radio running and leaves a
+  // notification you can tap to come back, and returning brings the whole app up.
+  useEffect(() => {
+    if (!channelId) return undefined;
+    const onVisibilityChange = () => {
+      setMinimized(document.visibilityState === "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [channelId]);
+
   const handleMinimize = () => setMinimized(true);
 
   const restore = (toRadio) => {
