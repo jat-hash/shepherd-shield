@@ -216,7 +216,7 @@ export default function Layout({ children, currentPageName }) {
 
   // The home-screen radio shows the radio alone — no header, sidebar or tabs —
   // while the alert systems keep running over it.
-  if (currentPageName === 'Radio') {
+  if (currentPageName === 'Radio' || currentPageName === 'RadioButton') {
     return (
       <>
         <AlertNotificationSystem onUnreadCountChange={setAlertUnreadCount} />

@@ -88,6 +88,7 @@ import PropertySecurity from './pages/PropertySecurity';
 import PropertyMonitor from './pages/PropertyMonitor';
 import WalkieTalkie from './pages/WalkieTalkie';
 import RadioWidget from './pages/RadioWidget';
+import RadioButton from './pages/RadioButton';
 import DirectLink from './pages/DirectLink';
 import MinimizedAppBar from '@/components/MinimizedAppBar';
 import PWAInstaller from '@/components/PWAInstaller';
@@ -243,6 +244,7 @@ const AuthenticatedApp = () => {
             <Route path="/WalkieTalkie" element={<LayoutWrapper currentPageName="WalkieTalkie"><WalkieTalkie /></LayoutWrapper>} />
             <Route path="/DirectLink" element={<LayoutWrapper currentPageName="DirectLink"><DirectLink /></LayoutWrapper>} />
             <Route path="/Radio" element={<LayoutWrapper currentPageName="Radio"><RadioWidget /></LayoutWrapper>} />
+            <Route path="/RadioButton" element={<LayoutWrapper currentPageName="RadioButton"><RadioButton /></LayoutWrapper>} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>
           </MinimizedAppBar>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Smartphone, ChevronDown, Copy, Check } from "lucide-react";
 
-const RADIO_URL = "/Radio";
+const RADIO_URL = "/RadioButton";
 
 function isOnHomeScreen() {
   return (

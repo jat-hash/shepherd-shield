@@ -27,10 +27,10 @@ export default function HomeScreenRadioCard() {
       </div>
       <button
         type="button"
-        onClick={() => navigate("/Radio")}
+        onClick={() => navigate("/RadioButton")}
         className="mt-3 flex w-full items-center justify-between rounded-lg bg-[#d4a843] px-3 py-2 text-xs font-bold text-[#0a1128] active:scale-[0.99]"
       >
-        Open the radio to add it
+        Open the button to add it
         <ChevronRight className="h-4 w-4" />
       </button>
     </div>
