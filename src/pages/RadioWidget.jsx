@@ -7,6 +7,7 @@ import { useRadioSession } from '@/context/RadioSessionContext';
 import PTTButton from '@/components/walkie/PTTButton';
 import ConnectionStatusPill from '@/components/walkie/ConnectionStatusPill';
 import ChannelChips from '@/components/walkie/ChannelChips';
+import AddToHomeScreenCard from '@/components/radio/AddToHomeScreenCard';
 
 /**
  * The radio on its own, with nothing around it — the screen members put on
@@ -119,9 +120,10 @@ export default function RadioWidget() {
         )}
       </div>
 
-      <p className="text-center text-[10px] leading-relaxed text-slate-500">
-        {user?.display_name || user?.full_name || 'Signed in'} · Add this screen to your home screen
-        from your browser menu (Add to Home Screen) and it opens straight to the radio.
+      <AddToHomeScreenCard />
+
+      <p className="mt-2 text-center text-[10px] leading-relaxed text-slate-500">
+        {user?.display_name || user?.full_name || 'Signed in'}
       </p>
     </div>
   );
