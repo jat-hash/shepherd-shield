@@ -35,11 +35,27 @@ const OUTPUT_KEY = 'shepherd-radio-output';
 // Chosen microphone: the paired Bluetooth radio's own mic, so talking through
 // the radio does not fall back to the phone's mic.
 const INPUT_KEY = 'shepherd-radio-input';
+// Weak-signal mode: keeps the radio usable on a slow connection.
+const LOW_BANDWIDTH_KEY = 'shepherd-radio-low-bandwidth';
+
+// A good link gets full voice with redundancy; a weak one gets a fraction of
+// the data and lets silence suppression skip the quiet parts.
+const audioPresetFor = (low) =>
+  low
+    ? { maxBitrate: 20000, dtx: true, red: true }
+    : { maxBitrate: 64000, dtx: false, red: true };
 const readStored = (key) => {
   try {
     return localStorage.getItem(key) || '';
   } catch (_) {
     return '';
+  }
+};
+const readLowBandwidth = () => {
+  try {
+    return localStorage.getItem(LOW_BANDWIDTH_KEY) === '1';
+  } catch (_) {
+    return false;
   }
 };
 const canPickOutput = () =>
@@ -238,6 +254,12 @@ export default function useTalkSession(channelId, options = {}) {
   // How loudly the team hears this device, remembered between shifts.
   const [micBoost, setMicBoostState] = useState(readBoost);
   const micBoostRef = useRef(micBoost);
+  // Remembered between shifts, so a device that lives on a weak signal does not
+  // have to be switched back on every time.
+  const [lowBandwidth, setLowBandwidthState] = useState(readLowBandwidth);
+  const lowBandwidthRef = useRef(lowBandwidth);
+  // How well this device's own link is holding up right now.
+  const [connectionQuality, setConnectionQuality] = useState(null);
   // The ready microphone: the open stream, its level/clarity chain and the
   // published (muted) track, kept between presses so talking is instant.
   const warmMicRef = useRef(null);
@@ -448,7 +470,7 @@ export default function useTalkSession(channelId, options = {}) {
     warm.publication = await room.localParticipant.publishTrack(track, {
       name: 'microphone',
       source: Track.Source.Microphone,
-      audioPreset: { maxBitrate: 64000, dtx: false, red: true },
+      audioPreset: audioPresetFor(lowBandwidthRef.current),
     });
     return warm;
   }, []);
@@ -668,6 +690,11 @@ export default function useTalkSession(channelId, options = {}) {
         if (transmittingRef.current) announceAudience(audienceRef.current);
       })
       .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+      // Only this device's own link matters: that is the one the member can fix.
+      .on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+        if (participant?.sid && participant.sid !== room.localParticipant?.sid) return;
+        setConnectionQuality(quality);
+      })
       .on(RoomEvent.TrackMuted, (publication, participant) => {
         // A speaker who stopped transmitting releases any silence we held.
         if (publication?.kind === 'audio' && participant) {
@@ -1177,6 +1204,31 @@ export default function useTalkSession(channelId, options = {}) {
     applyVolume(roomRef.current, value);
   }, []);
 
+  // Weak-signal mode is applied to the microphone that is already published, so
+  // turning it on mid-shift takes effect without rejoining the channel.
+  const setLowBandwidth = useCallback((value) => {
+    const next = !!value;
+    lowBandwidthRef.current = next;
+    setLowBandwidthState(next);
+    try {
+      localStorage.setItem(LOW_BANDWIDTH_KEY, next ? '1' : '0');
+    } catch (_) {
+      /* storage may be blocked */
+    }
+    const publication = roomRef.current?.localParticipant?.getTrackPublication?.(Track.Source.Microphone);
+    const sender = publication?.track?.sender;
+    // Nothing published yet: the next microphone publish uses the new preset.
+    if (!sender) return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings?.length) params.encodings = [{}];
+      params.encodings[0].maxBitrate = next ? 20000 : 64000;
+      sender.setParameters(params).catch(() => {});
+    } catch (_) {
+      /* this browser does not allow changing it live */
+    }
+  }, []);
+
   // Who hears this device: nothing picked (or 'everyone') is the whole channel,
   // a member email or a list of them is a temporary private contact.
   const setAudience = useCallback((value) => {
@@ -1218,6 +1270,9 @@ export default function useTalkSession(channelId, options = {}) {
     micBoost,
     setMicBoost,
     micBoostMax: MIC_BOOST_MAX,
+    lowBandwidth,
+    setLowBandwidth,
+    connectionQuality,
     audioBlocked,
     resumeAudio,
     audioOutputs,
