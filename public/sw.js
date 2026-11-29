@@ -74,6 +74,7 @@ self.addEventListener('push', (event) => {
   const body = notif.body || '';
   const isDM = data.notification_type === 'dm' || !!data.dm_channel;
   const isEmergency = data.alertId || title.includes('EMERGENCY');
+  const isRadio = data.notification_type === 'radio';
 
   const options = {
     body,
@@ -83,12 +84,12 @@ self.addEventListener('push', (event) => {
     renotify: true,
     silent: false,
     requireInteraction: true,
-    vibrate: isEmergency ? [1000, 200, 1000, 200, 1000] : isDM ? [200, 100, 200] : [100],
+    vibrate: isEmergency ? [1000, 200, 1000, 200, 1000] : isRadio ? [400, 150, 400, 150, 400] : isDM ? [200, 100, 200] : [100],
     data: {
       ...data,
       click_url: data.click_url || (data.dm_channel
         ? `/Communications?channel=${encodeURIComponent(data.dm_channel)}`
-        : isEmergency ? '/' : '/Communications')
+        : isRadio ? '/RadioButton' : isEmergency ? '/' : '/Communications')
     }
   };
 

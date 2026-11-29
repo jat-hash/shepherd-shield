@@ -64,8 +64,8 @@ export default async function (req) {
     }
 
     const speaker = user.full_name || user.email;
-    const title = `📻 ${speaker} is talking on ${channel.name}`;
-    const message = 'You are standing by on this channel. Tap to listen and talk back.';
+    const title = `📻 ${speaker} is on ${channel.name}`;
+    const message = 'Someone is talking on the radio. Tap to listen and talk back.';
 
     let sent = 0;
     for (let i = 0; i < recipients.length; i += 6) {
@@ -76,8 +76,8 @@ export default async function (req) {
             recipient_email: email,
             title,
             body: message,
-            notification_type: 'general',
-            click_url: '/WalkieTalkie',
+            notification_type: 'radio',
+            click_url: '/RadioButton',
           })
         )
       );

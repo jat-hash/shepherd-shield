@@ -21,6 +21,7 @@ self.addEventListener('activate', (event) => { event.waitUntil(self.clients.clai
 const VIBRATE_PATTERNS = {
   emergency:     [1000, 200, 1000, 200, 1000, 200, 1000],
   incident:      [400, 150, 400, 150, 400],
+  radio:         [400, 150, 400, 150, 400],
   assignment:    [200, 100, 200],
   dm:            [1000, 200, 1000, 200, 1000, 200, 1000],
   group_message: [1000, 200, 1000, 200, 1000, 200, 1000],
