@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -56,7 +57,11 @@ class WidgetTalkActivity : Activity() {
     private fun send(action: String) {
         val intent = Intent(this, RadioTalkService::class.java).setAction(action)
         if (action == RadioTalkService.ACTION_START) {
-            startForegroundService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
         } else {
             startService(intent)
         }

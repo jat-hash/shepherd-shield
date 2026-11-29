@@ -143,7 +143,9 @@ class RadioTalkService : Service() {
 
     private fun buildNotification(text: String): Notification {
         val manager = notificationManager()
-        if (manager?.getNotificationChannel(CHANNEL_ID) == null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager?.getNotificationChannel(CHANNEL_ID) == null
+        ) {
             manager?.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,

@@ -28,18 +28,20 @@ browser.
 ## Build it locally
 
 1. `npm install`
-2. `npx cap add android`
-3. Copy this overlay over the generated project, keeping paths:
+2. `npm i @capacitor/core @capacitor/android && npm i -D @capacitor/cli`
+3. `npx cap add android` (needs JDK 17 and the Android SDK; `capacitor.config.json`
+   is already at the project root)
+4. Copy this overlay over the generated project, keeping paths:
    `native/android/app/src/...` → `android/app/src/...`
    (the manifest replaces the generated one; it already contains Capacitor's
    `FileProvider` and `MainActivity` entries).
-4. Add the two dependencies to `android/app/build.gradle` inside `dependencies`:
+5. Add the two dependencies to `android/app/build.gradle` inside `dependencies`:
    ```gradle
    implementation "io.livekit:livekit-android:2.5.1"
    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
    ```
-5. `npx cap sync android`
-6. Open `android/` in Android Studio and run on a device (the emulator has no
+6. `npx cap sync android`
+7. Open `android/` in Android Studio and run on a device (the emulator has no
    reliable mic for the LiveKit test).
 
 ## Using it
