@@ -9,7 +9,6 @@ import NotificationBell from "@/components/notifications/NotificationBell";
 import { cacheUserVibrationPrefs, primeAudioContext } from "@/lib/notificationEffects";
 import { canAccessMainApp, canAccessNursery, canAccessPropertyMonitor } from "@/lib/leadership";
 import { useRadioSession } from "@/context/RadioSessionContext";
-import { TALK_STATUS } from "@/hooks/useTalkSession";
 import EmergencyOverrideFlash from "@/components/notifications/EmergencyOverrideFlash";
 import AlertNotificationSystem from "@/components/notifications/AlertNotificationSystem";
 import UserSwitcher from "@/components/UserSwitcher";
@@ -17,6 +16,7 @@ import NotificationToast from "@/components/notifications/NotificationToast";
 import EmergencyOverlay from "@/components/notifications/EmergencyOverlay";
 import BottomTabs from "@/components/BottomTabs";
 import RadioCheckInNotice from "@/components/radio/RadioCheckInNotice";
+import RadioMiniBar from "@/components/radio/RadioMiniBar";
 
 const NAV_ITEMS = [
   { name: "Dashboard", icon: Home, page: "Dashboard" },
@@ -67,9 +67,11 @@ export default function Layout({ children, currentPageName }) {
   const mountedRef = useRef(false);
   const vibrationPrimedRef = useRef(false);
 
-  const { channelId: radioChannelId, session: radioSession } = useRadioSession();
+  const { channelId: radioChannelId } = useRadioSession();
   const radioLiveRef = useRef(false);
-  radioLiveRef.current = !!radioChannelId && radioSession.status === TALK_STATUS.ONLINE;
+  // Any radio session counts, including one that is reconnecting: restarting
+  // the app around it would drop the channel it is trying to keep.
+  radioLiveRef.current = !!radioChannelId;
 
   const user = authUser || fallbackUser;
   const isNurseryOnly = !!user && !canAccessMainApp(user);
@@ -549,6 +551,7 @@ export default function Layout({ children, currentPageName }) {
       </nav>
       )}
       {!isNurseryOnly && <BottomTabs />}
+      <RadioMiniBar />
     </div>
     <NotificationToast userEmail={user?.email} />
     {/* Emergency Override: only for admins and Wilbert Ryan */}

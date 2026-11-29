@@ -30,7 +30,8 @@ export default function useCheckInStatus(userEmail) {
       const records = page?.items || (Array.isArray(page) ? page : []);
       setCheckedIn(records.some((record) => !record.check_out_time));
     } catch (_) {
-      setCheckedIn(false);
+      // A lookup that fails is not a check-out: keep the last known state so
+      // the radio is never dropped because one request did not come back.
     } finally {
       setLoading(false);
     }
