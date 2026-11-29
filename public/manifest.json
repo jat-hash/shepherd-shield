@@ -14,7 +14,15 @@
       "name": "Team Radio",
       "short_name": "Radio",
       "description": "Open the team radio and talk",
-      "url": "/Radio"
+      "url": "/Radio",
+      "icons": [
+        {
+          "src": "https://media.base44.com/images/public/699778b133b0b54bbf2b985e/3f3a100ff15f55e532c764e47cea54bc_generated_image.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     }
   ],
   "icons": [
