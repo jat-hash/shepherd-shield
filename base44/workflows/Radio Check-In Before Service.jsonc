@@ -1,0 +1,45 @@
+{
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "radio_check_in_before_service",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "remind_check_in": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "remindServiceCheckIn",
+            "args": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Remind members to check in",
+            "description": "Sends the pre-service radio reminder"
+          }
+        }
+      }
+    ]
+  },
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "interval",
+      "cron_expression": null,
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": 5,
+      "interval_unit": "minutes",
+      "interval_anchor": "2026-11-29T21:00:00Z",
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "name": "Radio Check-In Before Service",
+  "description": "Shortly before each service starts, reminds the members assigned to it to check in so their radio connects and they hear radio alerts. Runs every 5 minutes."
+}
