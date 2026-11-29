@@ -195,9 +195,9 @@ const AuthenticatedApp = () => {
 
     return (
       <ErrorBoundary>
-        <MinimizedAppBar>
         <NotificationProvider>
           <RadioSessionProvider>
+          <MinimizedAppBar>
           <ErrorBoundary>
             <WakeLock />
           </ErrorBoundary>
@@ -243,9 +243,9 @@ const AuthenticatedApp = () => {
             <Route path="/Radio" element={<LayoutWrapper currentPageName="Radio"><RadioWidget /></LayoutWrapper>} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>
+          </MinimizedAppBar>
           </RadioSessionProvider>
         </NotificationProvider>
-        </MinimizedAppBar>
       </ErrorBoundary>
     );
   } catch (err) {

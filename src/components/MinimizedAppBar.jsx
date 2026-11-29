@@ -3,13 +3,17 @@
  *
  * When minimized:
  * - App content is hidden but stays mounted (state/subscriptions alive)
- * - A persistent browser notification is shown so the user can tap it
- *   from the notification shade while using other apps to jump back
- * - A floating pill at the bottom of the screen shows status when in-browser
+ * - The radio shrinks to a small floating talk button that stays on the screen:
+ *   hold it to talk, tap it to open the radio again
+ * - A persistent browser notification is shown so the user can tap it from the
+ *   notification shade while using other apps to jump back
  */
 import { useState, useEffect, useRef } from "react";
-import { Shield, ChevronUp, AlertTriangle, Minimize2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Shield, AlertTriangle, Minimize2, Mic, Radio } from "lucide-react";
 import { base44 } from "@/api/base44Client";
+import { useRadioSession } from "@/context/RadioSessionContext";
+import { TALK_STATUS } from "@/hooks/useTalkSession";
 
 // Show a persistent notification the user can tap from outside the browser
 function showPersistentNotification(activeAlert, unreadCount) {
@@ -48,18 +52,23 @@ function clearPersistentNotification() {
   }).catch(() => {});
 }
 
+// How long the button has to be held before it starts transmitting instead of
+// opening the app.
+const HOLD_MS = 180;
+
 export default function MinimizedAppBar({ children }) {
   const [minimized, setMinimized] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [activeAlert, setActiveAlert] = useState(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
-  const persistentRef = useRef(null);
+  const navigate = useNavigate();
+  const { channelId, activeChannel, checkInRequired, session } = useRadioSession();
+  const holdTimerRef = useRef(null);
+  const talkingRef = useRef(false);
 
-  // Clock
-  useEffect(() => {
-    const t = setInterval(() => setCurrentTime(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  const ready =
+    !checkInRequired &&
+    !!channelId &&
+    (session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE);
 
   // Unread notifications
   useEffect(() => {
@@ -97,16 +106,56 @@ export default function MinimizedAppBar({ children }) {
     }
   }, [minimized, activeAlert, unreadCount]);
 
-  // Clear persistent notification on unmount
-  useEffect(() => () => clearPersistentNotification(), []);
+  // Clear persistent notification and any held transmission on unmount
+  useEffect(() => () => {
+    clearPersistentNotification();
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    if (talkingRef.current) {
+      talkingRef.current = false;
+      session.stopTransmitting();
+    }
+  }, []);
 
   const handleMinimize = () => setMinimized(true);
-  const handleRestore = () => {
+
+  const restore = (toRadio) => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (talkingRef.current) {
+      talkingRef.current = false;
+      session.stopTransmitting();
+    }
     setMinimized(false);
     setUnreadCount(0);
+    if (toRadio) navigate("/Radio");
   };
 
-  const timeStr = currentTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // Hold the small radio button to talk; a quick tap opens the radio.
+  const pressDown = (event) => {
+    event.preventDefault();
+    if (!ready) return;
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      holdTimerRef.current = null;
+      talkingRef.current = true;
+      session.startTransmitting();
+    }, HOLD_MS);
+  };
+
+  const pressUp = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+      restore(true);
+      return;
+    }
+    if (talkingRef.current) {
+      talkingRef.current = false;
+      session.stopTransmitting();
+    }
+  };
 
   return (
     <>
@@ -119,57 +168,74 @@ export default function MinimizedAppBar({ children }) {
       {!minimized && (
         <button
           onClick={handleMinimize}
-          title="Minimize — app keeps running, tap notification to return"
+          title="Minimize — the radio stays as a small button on screen"
           className="fixed top-3 right-[120px] z-[10002] flex items-center gap-1 bg-[#1a2744]/80 border border-[rgba(212,168,67,0.2)] text-slate-400 text-[11px] px-2.5 py-1 rounded-full hover:text-[#d4a843] hover:border-[rgba(212,168,67,0.5)] transition-all active:scale-95 backdrop-blur-sm"
         >
           <Minimize2 className="w-3 h-3" />
-          <span className="hidden sm:inline">Minimize</span>
+          <span>Minimize</span>
         </button>
       )}
 
-      {/* Minimized floating pill — visible when user is still in the browser */}
+      {/* Minimized: the radio shrinks to one small button on screen */}
       {minimized && (
-        <div className="fixed bottom-0 left-0 right-0 z-[10001] px-3 pb-3 pt-1" style={{ pointerEvents: "none" }}>
+        <div
+          className="fixed z-[10001] flex flex-col items-center gap-1.5"
+          style={{
+            right: "calc(1rem + env(safe-area-inset-right))",
+            bottom: "calc(1rem + env(safe-area-inset-bottom))",
+          }}
+        >
           <button
-            onClick={handleRestore}
-            className={`w-full flex items-center gap-3 rounded-2xl px-4 py-3 shadow-2xl active:scale-[0.98] transition-transform border ${
-              activeAlert
-                ? "bg-red-900/95 border-red-500/60"
-                : "bg-[#141f3d] border-[rgba(212,168,67,0.3)]"
+            type="button"
+            onPointerDown={pressDown}
+            onPointerUp={pressUp}
+            onPointerLeave={pressUp}
+            onPointerCancel={pressUp}
+            onContextMenu={(event) => event.preventDefault()}
+            disabled={!ready}
+            aria-label="Hold to talk on the team radio"
+            className={`relative flex h-20 w-20 touch-none select-none items-center justify-center rounded-full border-2 shadow-2xl transition-all disabled:opacity-50 ${
+              session.transmitting
+                ? "scale-95 border-red-300 bg-red-600 text-white shadow-[0_0_40px_rgba(220,38,38,0.7)]"
+                : activeAlert
+                ? "border-red-400 bg-[#141f3d] text-red-300"
+                : "border-[#d4a843] bg-[#141f3d] text-[#d4a843]"
             }`}
-            style={{ pointerEvents: "all" }}
           >
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${activeAlert ? "bg-red-500" : "bg-[#d4a843]"}`}>
-              {activeAlert
-                ? <AlertTriangle className="w-4 h-4 text-white" />
-                : <Shield className="w-4 h-4 text-[#0a1128]" />
-              }
-            </div>
-
-            <div className="flex-1 text-left min-w-0">
-              {activeAlert ? (
-                <>
-                  <p className="text-red-300 text-xs font-black uppercase tracking-wide leading-none">🚨 {activeAlert.alert_type}</p>
-                  <p className="text-red-200 text-[11px] truncate mt-0.5">{activeAlert.message}</p>
-                </>
-              ) : (
-                <>
-                  <p className="text-white text-sm font-semibold leading-none">Shepherd Shield · Running</p>
-                  <p className="text-slate-400 text-[11px] mt-0.5">{timeStr} — Tap to open</p>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {unreadCount > 0 && (
-                <div className="min-w-5 h-5 rounded-full bg-[#d4a843] flex items-center justify-center px-1">
-                  <span className="text-[#0a1128] text-[10px] font-black">{unreadCount > 9 ? "9+" : unreadCount}</span>
-                </div>
-              )}
-              <div className="w-6 h-6 rounded-full bg-[rgba(212,168,67,0.15)] flex items-center justify-center">
-                <ChevronUp className="w-3.5 h-3.5 text-[#d4a843]" />
-              </div>
-            </div>
+            {session.transmitting && (
+              <span className="absolute inset-0 animate-ping rounded-full border-2 border-red-300" />
+            )}
+            {session.transmitting ? (
+              <Mic className="h-8 w-8" />
+            ) : activeAlert ? (
+              <AlertTriangle className="h-8 w-8" />
+            ) : (
+              <Radio className="h-8 w-8" />
+            )}
+            <span
+              className={`absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#0a1128] ${
+                ready ? "bg-emerald-400" : "bg-slate-500"
+              }`}
+            />
+            {unreadCount > 0 && (
+              <span className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d4a843] px-1 text-[10px] font-black text-[#0a1128]">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+          </button>
+          <p className="rounded-full bg-[#0a1128]/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-300">
+            {session.transmitting
+              ? "Live"
+              : ready
+              ? `Hold to talk · ${activeChannel?.name || "Team Radio"}`
+              : "Radio offline"}
+          </p>
+          <button
+            type="button"
+            onClick={() => restore(true)}
+            className="rounded-full border border-[rgba(212,168,67,0.3)] bg-[#141f3d]/90 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-slate-300 active:scale-95"
+          >
+            Open app
           </button>
         </div>
       )}
