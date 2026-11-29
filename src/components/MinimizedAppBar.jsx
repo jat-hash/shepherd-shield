@@ -16,19 +16,23 @@ import { useRadioSession } from "@/context/RadioSessionContext";
 import { TALK_STATUS } from "@/hooks/useTalkSession";
 
 // Show a persistent notification the user can tap from outside the browser
-function showPersistentNotification(activeAlert, unreadCount) {
+function showPersistentNotification(activeAlert, unreadCount, channelName, transmitting) {
   if (!("serviceWorker" in navigator) || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
 
   navigator.serviceWorker.ready.then(reg => {
     const title = activeAlert
       ? `🚨 ${activeAlert.alert_type} — Shepherd Shield`
-      : "Shepherd Shield — Running";
+      : channelName
+        ? `Radio · ${channelName}`
+        : "Shepherd Shield — Running";
     const body = activeAlert
       ? activeAlert.message
-      : unreadCount > 0
-        ? `${unreadCount} unread notification${unreadCount > 1 ? "s" : ""} — Tap to open`
-        : "App is running in the background — Tap to open";
+      : transmitting
+        ? "You are live on the radio — tap to open"
+        : unreadCount > 0
+          ? `${unreadCount} unread notification${unreadCount > 1 ? "s" : ""} — Tap to open the radio`
+          : "Radio is on in the background — tap to open";
 
     reg.showNotification(title, {
       body,
@@ -38,7 +42,7 @@ function showPersistentNotification(activeAlert, unreadCount) {
       renotify: false,
       silent: true,                    // no sound/vibration for the persistent one
       requireInteraction: true,        // stays until user taps or app is restored
-      data: { url: "/" },
+      data: { url: "/Radio" },
     });
   }).catch(() => {});
 }
@@ -100,11 +104,11 @@ export default function MinimizedAppBar({ children }) {
   // When minimized, show persistent notification; update it when alert/unread changes
   useEffect(() => {
     if (minimized) {
-      showPersistentNotification(activeAlert, unreadCount);
+      showPersistentNotification(activeAlert, unreadCount, activeChannel?.name, session.transmitting);
     } else {
       clearPersistentNotification();
     }
-  }, [minimized, activeAlert, unreadCount]);
+  }, [minimized, activeAlert, unreadCount, activeChannel?.name, session.transmitting]);
 
   // Clear persistent notification and any held transmission on unmount
   useEffect(() => () => {

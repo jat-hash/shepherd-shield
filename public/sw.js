@@ -23,6 +23,10 @@ self.addEventListener('notificationclick', (event) => {
   if (data.click_url) {
     targetUrl = data.click_url;
   }
+  // Priority 1b: plain url set on the notification (e.g. the running-radio card)
+  else if (data.url) {
+    targetUrl = data.url;
+  }
   // Priority 2: dm_channel field
   else if (data.dm_channel) {
     targetUrl = `/Communications?channel=${encodeURIComponent(data.dm_channel)}`;
