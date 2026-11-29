@@ -1,0 +1,34 @@
+{
+  "name": "Push Alert on New Incident",
+  "description": "Pushes an immediate phone alert to the whole team whenever a new security incident is reported, however it was created",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "create"
+      ],
+      "entity_name": "Incident"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "push_alert_on_new_incident",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "notifyIncidentReported",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  }
+}
