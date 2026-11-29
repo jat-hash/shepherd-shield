@@ -23,6 +23,15 @@ export default function RadioWidget() {
     base44.auth.me().then(setUser).catch(() => setUser(null));
   }, []);
 
+  // Opens straight onto a channel when something links here with one, e.g. a
+  // home-screen widget or shortcut: /Radio?channel=<id>. Only channels this
+  // member is allowed on are accepted.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('channel');
+    if (!wanted || !channels.length || wanted === channelId) return;
+    if (channels.some((channel) => channel.id === wanted)) selectChannel(wanted);
+  }, [channels, channelId, selectChannel]);
+
   const canTalk =
     !checkInRequired &&
     !!channelId &&
