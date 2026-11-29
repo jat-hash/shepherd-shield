@@ -8,7 +8,8 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
-    const { action, incident_id, alert_id, fcm_token, sender_email, sender_name } = await req.json();
+    const { action, incident_id, alert_id, fcm_token, sender_email, sender_name,
+            speaker_email, channel_name } = await req.json();
 
     // Auth: try user session first (forwarded from open tab), then FCM token
     const user = await base44.auth.me().catch(() => null);
@@ -113,6 +114,19 @@ Deno.serve(async (req) => {
         message_type: 'alert',
       }).catch(() => {});
       return Response.json({ success: true, action, message: 'Help request sent' });
+    }
+
+    // --- Radio call received: let the member who called know someone heard ---
+    if (action === 'radio_ack') {
+      if (speaker_email && String(speaker_email).toLowerCase() !== String(userEmail).toLowerCase()) {
+        await base44.asServiceRole.entities.Notification.create({
+          user_email: speaker_email,
+          title: '📻 Call received',
+          message: `${userName} received your call${channel_name ? ' on ' + channel_name : ''}.`,
+          type: 'general',
+        }).catch(() => {});
+      }
+      return Response.json({ success: true, action, message: 'Radio call acknowledged' });
     }
 
     return Response.json({ error: 'Unknown action: ' + action }, { status: 400 });

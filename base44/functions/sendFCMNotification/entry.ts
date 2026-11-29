@@ -65,7 +65,8 @@ async function getAccessToken(sa) {
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
-    const { recipient_email, title, body, alert_id, incident_id, dm_channel, notification_type, click_url, allow_quick_reply } = await req.json();
+    const { recipient_email, title, body, alert_id, incident_id, dm_channel, notification_type, click_url, allow_quick_reply,
+            speaker_email, channel_name, allow_radio_ack } = await req.json();
 
     if (!recipient_email || !title || !body) {
       return Response.json({ error: 'recipient_email, title, and body required' }, { status: 400 });
@@ -104,6 +105,8 @@ Deno.serve(async (req) => {
       dm_channel: String(dm_channel || ''),
       notification_type: String(notification_type || ''),
       click_url: targetUrl,
+      speaker_email: String(speaker_email || ''),
+      channel_name: String(channel_name || ''),
     };
 
     let successCount = 0;
@@ -151,6 +154,14 @@ Deno.serve(async (req) => {
                 // directly from the notification on Android/desktop Chrome.
                 ...(allow_quick_reply && (notification_type === 'dm' || notification_type === 'group_message')
                   ? { actions: [{ action: 'reply', title: 'Reply', type: 'text' }] }
+                  : {}),
+                // Radio calls get lock-screen buttons: acknowledge without
+                // opening the app, or open the radio to talk back.
+                ...(allow_radio_ack
+                  ? { actions: [
+                      { action: 'radio_ack', title: '✓ Received' },
+                      { action: 'radio_talk', title: '🎙 Talk' },
+                    ] }
                   : {}),
               },
               fcm_options: { link: targetUrl },

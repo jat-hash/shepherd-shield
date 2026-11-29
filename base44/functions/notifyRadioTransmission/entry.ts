@@ -78,6 +78,9 @@ export default async function (req) {
             body: message,
             notification_type: 'radio',
             click_url: '/RadioButton',
+            speaker_email: user.email,
+            channel_name: channel.name,
+            allow_radio_ack: true,
           })
         )
       );

@@ -147,6 +147,10 @@ self.addEventListener('push', (event) => {
     actions.push({ action: 'mark_safe', title: "✓ I'm Safe" });
     actions.push({ action: 'need_help', title: '🆘 Need Help' });
   }
+  if (notifType === 'radio') {
+    actions.push({ action: 'radio_ack', title: '✓ Received' });
+    actions.push({ action: 'radio_talk', title: '🎙 Talk' });
+  }
   if (notifType === 'refresh') {
     actions.push({ action: 'refresh_now', title: '🔄 Refresh Now' });
   }
@@ -165,6 +169,8 @@ self.addEventListener('push', (event) => {
       incident_id: incidentId,
       title,
       body,
+      speaker_email: d.speaker_email || '',
+      channel_name: d.channel_name || '',
     },
     actions,
   };
@@ -202,9 +208,15 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // Incident/emergency action buttons — handled directly by the SW
-  if (['acknowledge', 'request_help', 'mark_safe', 'need_help'].includes(event.action)) {
+  // Incident/emergency/radio action buttons — handled directly by the SW
+  if (['acknowledge', 'request_help', 'mark_safe', 'need_help', 'radio_ack'].includes(event.action)) {
     event.waitUntil(handleNotificationAction(event));
+    return;
+  }
+
+  // Radio Talk button — open straight onto the one-button radio screen
+  if (event.action === 'radio_talk') {
+    event.waitUntil(openOrFocus('/RadioButton', event.notification.data || {}));
     return;
   }
 
@@ -319,6 +331,8 @@ async function handleNotificationAction(event) {
           action,
           incident_id: data.incident_id || '',
           alert_id: data.alert_id || '',
+          speaker_email: data.speaker_email || '',
+          channel_name: data.channel_name || '',
           fcm_token: identity.fcm_token,
           sender_email: identity.user_email,
           sender_name: identity.user_name,
@@ -338,6 +352,7 @@ async function handleNotificationAction(event) {
 function showActionConfirmation(action) {
   const labels = {
     acknowledge: '✓ Incident acknowledged — team notified',
+    radio_ack: '✓ Radio call acknowledged',
     request_help: '🆘 Help request sent to team',
     mark_safe: '✓ Marked as safe',
     need_help: '🆘 Help request sent',

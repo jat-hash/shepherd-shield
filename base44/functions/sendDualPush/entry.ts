@@ -14,7 +14,8 @@ Deno.serve(async (req) => {
     // for every notification type triggered without a user context.
     const params = await req.json();
     const { recipient_email, title, body, alert_id, incident_id, dm_channel,
-            notification_type, click_url, allow_quick_reply } = params;
+            notification_type, click_url, allow_quick_reply,
+            speaker_email, channel_name, allow_radio_ack } = params;
 
     if (!recipient_email || !title || !body) {
       return Response.json({ error: 'recipient_email, title, and body required' }, { status: 400 });
@@ -29,6 +30,9 @@ Deno.serve(async (req) => {
       notification_type: notification_type || 'general',
       click_url: click_url || '/Communications',
       allow_quick_reply: allow_quick_reply || false,
+      speaker_email: speaker_email || '',
+      channel_name: channel_name || '',
+      allow_radio_ack: allow_radio_ack || false,
     };
     const webPushParams = {
       recipient_email, title, body,
@@ -37,6 +41,8 @@ Deno.serve(async (req) => {
       dm_channel: dm_channel || '',
       notification_type: notification_type || 'general',
       click_url: click_url || '/Communications',
+      speaker_email: speaker_email || '',
+      channel_name: channel_name || '',
     };
 
     // Single-channel fallback: prefer FCM (Android/Chrome/Desktop); only fall
