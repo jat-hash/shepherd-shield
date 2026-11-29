@@ -109,6 +109,24 @@ export default function WalkieTalkie() {
     !!channelId &&
     (session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE);
   const isDirectLink = session.transport === TALK_TRANSPORT.DIRECT;
+
+  // Keeps the microphone ready on this screen, so pressing talk starts the
+  // transmission straight away.
+  const warmMicrophone = session.warmMicrophone;
+  useEffect(() => {
+    if (!canTalk || !warmMicrophone) return undefined;
+    warmMicrophone();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') warmMicrophone();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('app:refresh', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('app:refresh', onVisible);
+    };
+  }, [canTalk, warmMicrophone]);
+
   const targets = Array.isArray(session.audience) ? session.audience : [];
   const targetNames = targets
     .map((email) => session.participants.find((participant) => participant.id === email)?.name)

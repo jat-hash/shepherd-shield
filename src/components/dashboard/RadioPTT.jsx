@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mic, Radio, Smartphone, Volume2 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -23,6 +23,23 @@ export default function RadioPTT() {
     !checkInRequired &&
     !!channelId &&
     (session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE);
+
+  // Keeps the microphone ready while this panel is on screen, so pressing talk
+  // starts the transmission straight away.
+  const warmMicrophone = session.warmMicrophone;
+  useEffect(() => {
+    if (!ready || !warmMicrophone) return undefined;
+    warmMicrophone();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') warmMicrophone();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('app:refresh', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('app:refresh', onVisible);
+    };
+  }, [ready, warmMicrophone]);
 
   // Nobody picked means the whole channel; otherwise this is a temporary private
   // contact with the people selected, inside the same channel.

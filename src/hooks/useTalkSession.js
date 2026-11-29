@@ -139,113 +139,60 @@ const readBoost = () => {
   return 1;
 };
 
-// The voice the team hears: the cleaned capture runs through a gain stage, so
-// the level can go far past the device's own limit, and it is published at a
-// speech bitrate high enough to keep words crisp instead of choppy.
-const openMicrophone = async (room, boost, deviceId) => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: micCleanup(deviceId) });
+// One audio context for the whole app: the voice chain is built once and keeps
+// running between transmissions, so a press never waits for a new one.
+let sharedCtx = null;
+const getSharedContext = () => {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  let ctx = null;
-  let gainNode = null;
-  // The device's own microphone is the default, so it is always published.
-  let track = stream.getAudioTracks()[0];
-
-  if (AudioCtx) {
-    const context = new AudioCtx();
+  if (!AudioCtx) return null;
+  if (!sharedCtx || sharedCtx.state === 'closed') {
     try {
-      await context.resume();
+      sharedCtx = new AudioCtx();
     } catch (_) {
-      /* the next tap resumes it */
-    }
-    // The tap that opened the microphone is often spent by the permission
-    // prompt, which leaves the audio context suspended — and a suspended
-    // context publishes pure silence, so the team hears nothing at all. In that
-    // case the raw microphone goes out instead: audible, just without the extra
-    // level and clarity processing.
-    if (context.state === 'running') {
-      const destination = context.createMediaStreamDestination();
-      gainNode = buildVoiceChain(context, context.createMediaStreamSource(stream), boost, destination);
-      track = destination.stream.getAudioTracks()[0];
-      ctx = context;
-    } else {
-      try {
-        await context.close();
-      } catch (_) {
-        /* already closed */
-      }
+      return null;
     }
   }
-
-  // Anything still published as the microphone would be a second, unboosted
-  // voice on the channel.
-  const existing = room.localParticipant.getTrackPublication?.(Track.Source.Microphone);
-  if (existing?.track) {
-    try {
-      await room.localParticipant.unpublishTrack(existing.track);
-    } catch (_) {
-      /* already gone */
-    }
-  }
-  await room.localParticipant.publishTrack(track, {
-    name: 'microphone',
-    source: Track.Source.Microphone,
-    audioPreset: { maxBitrate: 64000, dtx: false, red: true },
-  });
-  return { ctx, stream, track, gainNode };
+  return sharedCtx;
 };
 
-// A device that cannot run the gain stage still gets a working microphone
-// rather than a failed transmission.
-const startMicrophone = async (room, boost, deviceId) => {
-  // The paired radio's mic is preferred, but a radio that has just gone out of
-  // range must never cost this member their voice: the phone mic takes over.
+// How long the microphone stays ready after a transmission, so talking again
+// is instant without holding the microphone open all shift.
+const MIC_IDLE_MS = 180000;
+
+// The microphone itself, opened ahead of the press when the device allows it.
+const acquireStream = async (deviceId) => {
   if (deviceId) {
     try {
-      return await openMicrophone(room, boost, deviceId);
+      return await navigator.mediaDevices.getUserMedia({ audio: micCleanup(deviceId) });
     } catch (_) {
-      /* fall through to the phone's own microphone */
+      /* the paired radio may be out of range — the phone's own mic takes over */
     }
   }
-  try {
-    return await openMicrophone(room, boost);
-  } catch (error) {
-    console.error('Boosted microphone unavailable:', error);
-    try {
-      await room.localParticipant.setMicrophoneEnabled(true, micCleanup());
-    } catch (_) {
-      await room.localParticipant.setMicrophoneEnabled(true);
-    }
-    return null;
-  }
+  return navigator.mediaDevices.getUserMedia({ audio: micCleanup() });
 };
 
-const closeMicrophone = async (room, mic) => {
-  if (!mic) {
+// Closes a ready microphone for good: when the radio ends, the input device
+// changes, or the channel has been quiet long enough.
+const releaseWarmMic = (warm) => {
+  if (!warm) return;
+  const { room, publication, track, stream } = warm;
+  if (publication?.track) {
     try {
-      await room.localParticipant.setMicrophoneEnabled(false);
+      room?.localParticipant?.unpublishTrack(publication.track)?.catch?.(() => {});
     } catch (_) {
-      /* already muted or disconnected */
+      /* already unpublished */
     }
-    return;
   }
-  try {
-    await room.localParticipant.unpublishTrack(mic.track);
-  } catch (_) {
-    /* already unpublished */
+  if (track) {
+    try {
+      track.stop();
+    } catch (_) {}
   }
-  try {
-    mic.track.stop();
-  } catch (_) {}
-  mic.stream.getTracks().forEach((item) => {
+  stream?.getTracks?.().forEach((item) => {
     try {
       item.stop();
     } catch (_) {}
   });
-  if (mic.ctx) {
-    try {
-      await mic.ctx.close();
-    } catch (_) {}
-  }
 };
 
 // Who hears this device's transmissions: an empty list is the whole channel,
@@ -291,7 +238,10 @@ export default function useTalkSession(channelId, options = {}) {
   // How loudly the team hears this device, remembered between shifts.
   const [micBoost, setMicBoostState] = useState(readBoost);
   const micBoostRef = useRef(micBoost);
-  const micHandleRef = useRef(null);
+  // The ready microphone: the open stream, its level/clarity chain and the
+  // published (muted) track, kept between presses so talking is instant.
+  const warmMicRef = useRef(null);
+  const idleMicTimerRef = useRef(null);
 
   const roomRef = useRef(null);
   const volumeRef = useRef(1);
@@ -364,6 +314,10 @@ export default function useTalkSession(channelId, options = {}) {
     } catch (_) {
       /* storage may be blocked */
     }
+    // The ready microphone belongs to the previous device.
+    const warm = warmMicRef.current;
+    warmMicRef.current = null;
+    releaseWarmMic(warm);
   }, []);
 
   // The transmit level can be pushed up on the spot, even mid-transmission.
@@ -376,14 +330,127 @@ export default function useTalkSession(channelId, options = {}) {
     } catch (_) {
       /* storage may be blocked */
     }
-    const mic = micHandleRef.current;
-    if (mic?.gainNode) {
+    const warm = warmMicRef.current;
+    if (warm?.gainNode) {
       try {
-        mic.gainNode.gain.value = next;
+        warm.gainNode.gain.value = next;
       } catch (_) {
         /* the gain stage is already closed */
       }
     }
+  }, []);
+
+  const releaseMic = useCallback(() => {
+    if (idleMicTimerRef.current) {
+      clearTimeout(idleMicTimerRef.current);
+      idleMicTimerRef.current = null;
+    }
+    const warm = warmMicRef.current;
+    warmMicRef.current = null;
+    releaseWarmMic(warm);
+  }, []);
+
+  // The microphone stays ready for a few minutes after a transmission, so the
+  // next press talks straight away, then it is let go.
+  const keepMicReady = useCallback(() => {
+    if (idleMicTimerRef.current) clearTimeout(idleMicTimerRef.current);
+    idleMicTimerRef.current = setTimeout(() => {
+      idleMicTimerRef.current = null;
+      const warm = warmMicRef.current;
+      warmMicRef.current = null;
+      releaseWarmMic(warm);
+    }, MIC_IDLE_MS);
+  }, []);
+
+  // Opens the microphone before anyone presses talk, so the press has almost
+  // nothing left to do. Only runs once the member has already allowed it.
+  const warmMicrophone = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || room.state !== ConnectionState.Connected) return;
+    const ready = warmMicRef.current;
+    if (ready && ready.room === room && ready.stream.active) return;
+    if (ready) releaseMic();
+    try {
+      if (!navigator.permissions?.query) return;
+      const status = await navigator.permissions.query({ name: 'microphone' });
+      if (status.state !== 'granted') return;
+    } catch (_) {
+      return;
+    }
+    if (warmMicRef.current) return;
+    const deviceId = inputRef.current || '';
+    try {
+      const stream = await acquireStream(deviceId);
+      if (warmMicRef.current) {
+        stream.getTracks().forEach((item) => {
+          try {
+            item.stop();
+          } catch (_) {}
+        });
+        return;
+      }
+      warmMicRef.current = { room, deviceId, stream, track: null, gainNode: null, publication: null };
+    } catch (_) {
+      /* the press opens it instead */
+    }
+  }, [releaseMic]);
+
+  // The ready microphone is published once and then only muted or unmuted,
+  // which is what makes every press after the first instant.
+  const openMicrophone = useCallback(async (room) => {
+    const deviceId = inputRef.current || '';
+    let warm = warmMicRef.current;
+    if (warm && (warm.room !== room || warm.deviceId !== deviceId || !warm.stream.active)) {
+      releaseWarmMic(warm);
+      warmMicRef.current = null;
+      warm = null;
+    }
+    if (!warm) {
+      const stream = await acquireStream(deviceId);
+      warm = { room, deviceId, stream, track: null, gainNode: null, publication: null };
+      warmMicRef.current = warm;
+    }
+    if (warm.publication) return warm;
+
+    const ctx = getSharedContext();
+    let track = warm.stream.getAudioTracks()[0];
+    if (ctx) {
+      try {
+        await ctx.resume();
+      } catch (_) {
+        /* the next tap resumes it */
+      }
+      // A suspended context publishes silence, so the raw microphone goes out
+      // instead: audible, just without the extra level and clarity processing.
+      if (ctx.state === 'running') {
+        const destination = ctx.createMediaStreamDestination();
+        warm.gainNode = buildVoiceChain(
+          ctx,
+          ctx.createMediaStreamSource(warm.stream),
+          micBoostRef.current,
+          destination
+        );
+        track = destination.stream.getAudioTracks()[0];
+      }
+    }
+    warm.track = track;
+
+    // Anything still published as the microphone would be a second, unboosted
+    // voice on the channel.
+    const existing = room.localParticipant.getTrackPublication?.(Track.Source.Microphone);
+    if (existing?.track) {
+      try {
+        await room.localParticipant.unpublishTrack(existing.track);
+      } catch (_) {
+        /* already gone */
+      }
+    }
+    warm.publication = await room.localParticipant.publishTrack(track, {
+      name: 'microphone',
+      source: Track.Source.Microphone,
+      audioPreset: { maxBitrate: 64000, dtx: false, red: true },
+    });
+    return warm;
   }, []);
 
   // A radio paired (or unpaired) mid-shift has to appear in the list.
@@ -940,28 +1007,14 @@ export default function useTalkSession(channelId, options = {}) {
       window.removeEventListener('focus', wake);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
-      const open = micHandleRef.current;
-      micHandleRef.current = null;
-      if (open) {
-        try {
-          open.track.stop();
-        } catch (_) {}
-        open.stream.getTracks().forEach((item) => {
-          try {
-            item.stop();
-          } catch (_) {}
-        });
-        try {
-          open.ctx.close();
-        } catch (_) {}
-      }
+      releaseMic();
       if (localRef.current) localLink.stop();
       room.disconnect();
       audioContainer.remove();
       if (audioContainerRef.current === audioContainer) audioContainerRef.current = null;
       if (roomRef.current === room) roomRef.current = null;
     };
-  }, [channelId, sessionKey]);
+  }, [channelId, sessionKey, releaseMic]);
 
   // Nearby-device awareness, and a chance to move onto a direct link the
   // moment one becomes reachable.
@@ -996,28 +1049,51 @@ export default function useTalkSession(channelId, options = {}) {
 
     const room = roomRef.current;
     if (!room || room.state === ConnectionState.Disconnected) {
-      setError('The radio is offline. Try again when a connection is back.');
+      // Pressing talk is the member asking for the channel back: rejoin right
+      // away instead of waiting for the next retry.
+      setError(null);
+      nextAttemptRef.current = 0;
+      if (isBrowserOffline()) {
+        setError('The radio is offline. Try again when a connection is back.');
+      } else {
+        setSessionKey((key) => key + 1);
+      }
       return;
     }
 
     transmittingRef.current = true;
     setTransmitting(true);
+    if (idleMicTimerRef.current) {
+      clearTimeout(idleMicTimerRef.current);
+      idleMicTimerRef.current = null;
+    }
     try {
-      await room.startAudio();
-      setAudioBlocked(!room.canPlaybackAudio);
-      // Announced before the microphone opens so nobody hears the first word.
-      await announceRef.current?.(audienceRef.current);
-      const mic = await startMicrophone(room, micBoostRef.current, inputRef.current);
+      // Sound playback is not needed to talk, so it never holds the press up.
+      room.startAudio().then(() => setAudioBlocked(!room.canPlaybackAudio)).catch(() => {});
+      // A private contact is announced before the microphone opens so nobody
+      // hears the first word. On the whole channel nobody is silenced, so the
+      // press does not wait on it.
+      if (normalizeAudience(audienceRef.current).length > 0) {
+        await announceRef.current?.(audienceRef.current);
+      } else {
+        announceRef.current?.(audienceRef.current);
+      }
+      const warm = await openMicrophone(room);
       // The button can be released, or the app can lose focus, while the
-      // microphone is still opening. A stream that arrives after the
-      // transmission ended has to be closed right away, otherwise the device
-      // keeps the mic live with nothing on screen showing it.
+      // microphone is still opening.
       if (!transmittingRef.current) {
-        await closeMicrophone(room, mic);
-        await announceRef.current?.('none');
+        try {
+          await warm.publication?.mute();
+        } catch (_) {}
+        announceRef.current?.('none');
+        keepMicReady();
         return;
       }
-      micHandleRef.current = mic;
+      try {
+        await warm.publication?.unmute();
+      } catch (_) {
+        /* the track is already live */
+      }
 
       // Members standing by on this channel get an alert, so someone whose app
       // is closed still learns that the channel is being used. A private
@@ -1038,7 +1114,7 @@ export default function useTalkSession(channelId, options = {}) {
       setTransmitting(false);
       setError('Microphone access is required to talk. Allow the microphone and try again.');
     }
-  }, [channelId]);
+  }, [channelId, openMicrophone, keepMicReady]);
 
   const stopTransmitting = useCallback(async () => {
     if (!transmittingRef.current) return;
@@ -1050,15 +1126,24 @@ export default function useTalkSession(channelId, options = {}) {
     }
     const room = roomRef.current;
     if (!room) return;
-    const mic = micHandleRef.current;
-    micHandleRef.current = null;
-    await closeMicrophone(room, mic);
+    const warm = warmMicRef.current;
+    if (warm?.publication) {
+      // Muted, not closed: the next press talks straight away.
+      try {
+        await warm.publication.mute();
+      } catch (_) {}
+    } else {
+      try {
+        await room.localParticipant.setMicrophoneEnabled(false);
+      } catch (_) {}
+    }
     // Release everyone the transmission was holding silent.
-    await announceRef.current?.('none');
+    announceRef.current?.('none');
+    keepMicReady();
     // Keep the channel playing for this device: talking to one person never
     // costs the background audio of everyone else.
     room.startAudio().then(() => setAudioBlocked(!room.canPlaybackAudio)).catch(() => {});
-  }, []);
+  }, [keepMicReady]);
 
   // Safety net: the microphone never stays open if the finger lifts outside the
   // button or the app loses focus mid-transmission.
@@ -1127,6 +1212,7 @@ export default function useTalkSession(channelId, options = {}) {
     error,
     startTransmitting,
     stopTransmitting,
+    warmMicrophone,
     setAudience,
     setVolume,
     micBoost,

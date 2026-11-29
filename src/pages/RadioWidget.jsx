@@ -26,6 +26,23 @@ export default function RadioWidget() {
     !checkInRequired &&
     !!channelId &&
     (session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE);
+
+  // The microphone is kept ready while this screen is open, so pressing talk
+  // starts the transmission straight away.
+  const warmMicrophone = session.warmMicrophone;
+  useEffect(() => {
+    if (!canTalk || !warmMicrophone) return undefined;
+    warmMicrophone();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') warmMicrophone();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('app:refresh', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('app:refresh', onVisible);
+    };
+  }, [canTalk, warmMicrophone]);
   const listeners = session.participants.length;
   const talkers = session.talkerIds.length;
 
