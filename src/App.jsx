@@ -96,6 +96,7 @@ import PocketMode from '@/components/PocketMode';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import OfflineShell from '@/components/OfflineShell';
 import WebPushRegistrar from '@/components/notifications/WebPushRegistrar';
+import NativeWidgetBridge from '@/components/radio/NativeWidgetBridge';
 import { Toaster } from 'sonner';
 
 const { Pages, Layout, mainPage } = pagesConfig;
@@ -216,6 +217,7 @@ const AuthenticatedApp = () => {
           <ErrorBoundary>
             <WebPushRegistrar />
           </ErrorBoundary>
+          <NativeWidgetBridge />
           <Routes>
             <Route path="/" element={
               <LayoutWrapper currentPageName={mainPageKey}>

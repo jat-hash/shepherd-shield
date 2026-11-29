@@ -1,0 +1,13 @@
+{
+  "appId": "com.shepherdshield.app",
+  "appName": "Shepherd Shield",
+  "webDir": "dist",
+  "server": {
+    "url": "https://shepherd-shield-guard.base44.app",
+    "androidScheme": "https",
+    "allowNavigation": ["shepherd-shield-guard.base44.app"]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
