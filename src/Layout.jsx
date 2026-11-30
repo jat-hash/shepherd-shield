@@ -16,7 +16,6 @@ import NotificationToast from "@/components/notifications/NotificationToast";
 import EmergencyOverlay from "@/components/notifications/EmergencyOverlay";
 import BottomTabs from "@/components/BottomTabs";
 import RadioCheckInNotice from "@/components/radio/RadioCheckInNotice";
-import RadioMiniBar from "@/components/radio/RadioMiniBar";
 
 const NAV_ITEMS = [
   { name: "Dashboard", icon: Home, page: "Dashboard" },
@@ -551,7 +550,6 @@ export default function Layout({ children, currentPageName }) {
       </nav>
       )}
       {!isNurseryOnly && <BottomTabs />}
-      <RadioMiniBar />
     </div>
     <NotificationToast userEmail={user?.email} />
     {/* Emergency Override: only for admins and Wilbert Ryan */}
