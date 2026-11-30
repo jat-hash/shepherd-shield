@@ -2,9 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
 import { Link } from 'react-router-dom';
-import { Mic, Settings2, SignalLow, Siren, Smartphone, Volume2 } from 'lucide-react';
+import { Mic, Settings2, Siren, Smartphone, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { TALK_STATUS, TALK_TRANSPORT } from '@/hooks/useTalkSession';
 import { useRadioSession } from '@/context/RadioSessionContext';
@@ -213,15 +212,6 @@ export default function WalkieTalkie() {
           </div>
         )}
 
-        {session.connectionQuality === 'poor' && !session.lowBandwidth && (
-          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-[11px] text-amber-100">
-            <p className="font-bold uppercase tracking-[0.14em]">Weak connection</p>
-            <p className="mt-1 leading-relaxed">
-              Your signal is struggling, so voice may cut out. Turn on Low bandwidth under the volume controls.
-            </p>
-          </div>
-        )}
-
         {session.setupRequired && (
           <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-[11px] text-amber-100">
             Internet radio needs a LiveKit server URL, API key and secret in the app's secrets. Until those
@@ -321,22 +311,6 @@ export default function WalkieTalkie() {
           </div>
           <p className="text-[10px] leading-relaxed text-slate-500">
             Mic level — how loudly the team hears you. Push it up when the phone is on your belt or the room is loud.
-          </p>
-
-          <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
-            <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <SignalLow className="h-4 w-4" />
-              Low bandwidth
-            </div>
-            <Switch
-              checked={!!session.lowBandwidth}
-              onCheckedChange={session.setLowBandwidth}
-              aria-label="Low bandwidth mode"
-            />
-          </div>
-          <p className="text-[10px] leading-relaxed text-slate-500">
-            For a weak signal: sends far less data, so the radio keeps working instead of cutting out. Stays on
-            for this device until you turn it off.
           </p>
 
           <div className="flex items-center justify-between gap-2">
