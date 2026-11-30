@@ -275,6 +275,9 @@ export default function useTalkSession(channelId, options = {}) {
   const audienceRef = useRef([]);
   const selfEmailRef = useRef(null);
   const mutedRef = useRef(new Set());
+  // Who each member's current transmission is addressed to, so a voice that is
+  // not meant for this device is never even received.
+  const senderAudienceRef = useRef(new Map());
   const announceRef = useRef(null);
   // A private contact is temporary: it drops back to the whole channel on its own.
   const privateTimerRef = useRef(null);
@@ -540,6 +543,37 @@ export default function useTalkSession(channelId, options = {}) {
     });
   };
 
+  // A voice that is not addressed to this device is unsubscribed at the track
+  // level: it never reaches the speaker at all, so a private call cannot be
+  // heard by the rest of the channel.
+  const setSenderSubscribed = (participant, subscribed) => {
+    try {
+      participant?.trackPublications?.forEach?.((publication) => {
+        if (publication.kind !== 'audio') return;
+        if (publication.source && publication.source !== Track.Source.Microphone) return;
+        publication.setSubscribed?.(subscribed);
+      });
+    } catch (_) {
+      /* the participant may already be gone */
+    }
+  };
+
+  // Keeps this device in step with who the speaker is addressing: silenced and
+  // unsubscribed when the call is for someone else, played again the moment it
+  // is addressed here or goes back to the whole channel.
+  const applySenderAudience = (room, participant, targets) => {
+    if (!participant) return;
+    const selfEmail = String(selfEmailRef.current || '').split('#')[0].toLowerCase();
+    const meantForMe = targets.length === 0 || targets.includes(selfEmail);
+    senderAudienceRef.current.set(participant.identity, targets);
+    if (meantForMe) mutedRef.current.delete(participant.identity);
+    else mutedRef.current.add(participant.identity);
+    // Silenced first: it is instant, and covers the moment before the
+    // subscription change lands.
+    applyVolume(room, volumeRef.current);
+    setSenderSubscribed(participant, meantForMe);
+  };
+
   useEffect(() => {
     if (!channelId) return undefined;
 
@@ -575,6 +609,7 @@ export default function useTalkSession(channelId, options = {}) {
     setTalkerIds([]);
     setTransport(TALK_TRANSPORT.NONE);
     mutedRef.current = new Set();
+    senderAudienceRef.current = new Map();
     audienceRef.current = [];
     setAudienceState([]);
     setPrivateFrom(null);
@@ -689,7 +724,15 @@ export default function useTalkSession(channelId, options = {}) {
         // Someone who joined mid-transmission still needs to know who it is for.
         if (transmittingRef.current) announceAudience(audienceRef.current);
       })
-      .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+      .on(RoomEvent.ParticipantDisconnected, (participant) => {
+        // A member who drops is not silenced for good: the same device rejoins
+        // under the same identity, and must be heard again.
+        if (participant?.identity) {
+          mutedRef.current.delete(participant.identity);
+          senderAudienceRef.current.delete(participant.identity);
+        }
+        syncParticipants();
+      })
       // Only this device's own link matters: that is the one the member can fix.
       .on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
         if (participant?.sid && participant.sid !== room.localParticipant?.sid) return;
@@ -698,8 +741,12 @@ export default function useTalkSession(channelId, options = {}) {
       .on(RoomEvent.TrackMuted, (publication, participant) => {
         // A speaker who stopped transmitting releases any silence we held.
         if (publication?.kind === 'audio' && participant) {
+          // The transmission is over: the address that came with it expires, so
+          // a later call from this member is heard unless it says otherwise.
+          senderAudienceRef.current.delete(participant.identity);
           mutedRef.current.delete(participant.identity);
           applyVolume(room, volumeRef.current);
+          setSenderSubscribed(participant, true);
         }
         syncParticipants();
       })
@@ -719,7 +766,11 @@ export default function useTalkSession(channelId, options = {}) {
             /* this browser cannot choose a speaker */
           }
         }
-        applyVolume(room, volumeRef.current);
+        // A voice that arrives while it is addressed to someone else stays
+        // silent here, even though the track just subscribed.
+        const known = senderAudienceRef.current.get(participant.identity);
+        if (known) applySenderAudience(room, participant, known);
+        else applyVolume(room, volumeRef.current);
       })
       .on(RoomEvent.TrackUnsubscribed, (track) => {
         track.detach().forEach((element) => element.remove());
@@ -738,17 +789,6 @@ export default function useTalkSession(channelId, options = {}) {
           speaking.map((identity) => String(identity).split('#')[0].toLowerCase())
         );
         syncParticipants();
-        // A silence only covers the transmission it was announced for. The
-        // moment that member stops talking the channel plays again, so a
-        // targeted call never leaves anyone deaf to the rest of the team.
-        let released = false;
-        Array.from(mutedRef.current).forEach((identity) => {
-          if (!speaking.includes(identity)) {
-            mutedRef.current.delete(identity);
-            released = true;
-          }
-        });
-        if (released) applyVolume(room, volumeRef.current);
       })
       .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
         if (topic !== 'radio-audience' || !participant || localRef.current) return;
@@ -764,16 +804,11 @@ export default function useTalkSession(channelId, options = {}) {
         const targets = normalizeAudience(rawTargets);
         const selfEmail = String(selfEmailRef.current || '').split('#')[0].toLowerCase();
         const meantForMe = targets.length === 0 || targets.includes(selfEmail);
-        if (meantForMe) {
-          mutedRef.current.delete(participant.identity);
-          if (targets.length > 0) {
-            const senderEmail = String(participant.identity || '').split('#')[0].toLowerCase();
-            answerPrivateCall(senderEmail, participant.name);
-          }
-        } else {
-          mutedRef.current.add(participant.identity);
+        if (meantForMe && targets.length > 0) {
+          const senderEmail = String(participant.identity || '').split('#')[0].toLowerCase();
+          answerPrivateCall(senderEmail, participant.name);
         }
-        applyVolume(room, volumeRef.current);
+        applySenderAudience(room, participant, targets);
       })
       .on(RoomEvent.Reconnecting, () => setStatus(TALK_STATUS.SEARCHING))
       .on(RoomEvent.Reconnected, () => {
