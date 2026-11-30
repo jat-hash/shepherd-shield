@@ -561,7 +561,7 @@ export default function useTalkSession(channelId, options = {}) {
   // Keeps this device in step with who the speaker is addressing: silenced and
   // unsubscribed when the call is for someone else, played again the moment it
   // is addressed here or goes back to the whole channel.
-  const applySenderAudience = (room, participant, targets) => {
+  const applySenderAudience = (room, participant, targets, { resubscribe = true } = {}) => {
     if (!participant) return;
     const selfEmail = String(selfEmailRef.current || '').split('#')[0].toLowerCase();
     const meantForMe = targets.length === 0 || targets.includes(selfEmail);
@@ -571,7 +571,27 @@ export default function useTalkSession(channelId, options = {}) {
     // Silenced first: it is instant, and covers the moment before the
     // subscription change lands.
     applyVolume(room, volumeRef.current);
-    setSenderSubscribed(participant, meantForMe);
+    if (resubscribe) setSenderSubscribed(participant, meantForMe);
+  };
+
+  // While a press is held the address is repeated, so a device that joined late
+  // or missed the first message still learns who the transmission is for.
+  const announceLoopRef = useRef(null);
+  const stopAnnounceLoop = () => {
+    if (announceLoopRef.current) {
+      clearInterval(announceLoopRef.current);
+      announceLoopRef.current = null;
+    }
+  };
+  const startAnnounceLoop = () => {
+    stopAnnounceLoop();
+    announceLoopRef.current = setInterval(() => {
+      if (!transmittingRef.current) {
+        stopAnnounceLoop();
+        return;
+      }
+      announceRef.current?.(audienceRef.current);
+    }, 2000);
   };
 
   useEffect(() => {
@@ -741,17 +761,28 @@ export default function useTalkSession(channelId, options = {}) {
       .on(RoomEvent.TrackMuted, (publication, participant) => {
         // A speaker who stopped transmitting releases any silence we held.
         if (publication?.kind === 'audio' && participant) {
-          // The transmission is over: the address that came with it expires, so
-          // a later call from this member is heard unless it says otherwise.
-          senderAudienceRef.current.delete(participant.identity);
-          mutedRef.current.delete(participant.identity);
-          applyVolume(room, volumeRef.current);
+          // The microphone is closed between presses, so the track goes back to
+          // its default state for the next public transmission. The address
+          // stays on record: only the speaker choosing Everyone lifts it.
           setSenderSubscribed(participant, true);
         }
         syncParticipants();
       })
-      .on(RoomEvent.TrackUnmuted, syncParticipants)
-      .on(RoomEvent.TrackPublished, syncParticipants)
+      .on(RoomEvent.TrackUnmuted, (publication, participant) => {
+        // A press starts here: whoever this member last addressed still governs.
+        if (publication?.kind === 'audio' && participant) {
+          const known = senderAudienceRef.current.get(participant.identity);
+          if (known) applySenderAudience(room, participant, known);
+        }
+        syncParticipants();
+      })
+      .on(RoomEvent.TrackPublished, (publication, participant) => {
+        if (publication?.kind === 'audio' && participant) {
+          const known = senderAudienceRef.current.get(participant.identity);
+          if (known) applySenderAudience(room, participant, known);
+        }
+        syncParticipants();
+      })
       .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         if (track.kind !== 'audio') return;
         const element = track.attach();
@@ -769,7 +800,9 @@ export default function useTalkSession(channelId, options = {}) {
         // A voice that arrives while it is addressed to someone else stays
         // silent here, even though the track just subscribed.
         const known = senderAudienceRef.current.get(participant.identity);
-        if (known) applySenderAudience(room, participant, known);
+        // Volume only here: changing the subscription from inside a subscribe
+        // event would start a loop of subscribing and unsubscribing.
+        if (known) applySenderAudience(room, participant, known, { resubscribe: false });
         else applyVolume(room, volumeRef.current);
       })
       .on(RoomEvent.TrackUnsubscribed, (track) => {
@@ -1056,6 +1089,7 @@ export default function useTalkSession(channelId, options = {}) {
 
     return () => {
       cancelled = true;
+      stopAnnounceLoop();
       if (rebuildTimer) clearTimeout(rebuildTimer);
       if (privateTimerRef.current) clearTimeout(privateTimerRef.current);
       privateTimerRef.current = null;
@@ -1137,9 +1171,13 @@ export default function useTalkSession(channelId, options = {}) {
       // press does not wait on it.
       if (normalizeAudience(audienceRef.current).length > 0) {
         await announceRef.current?.(audienceRef.current);
+        // A private press waits a beat, so every other device has already cut
+        // this voice off before the microphone opens.
+        await new Promise((resolve) => setTimeout(resolve, 200));
       } else {
         announceRef.current?.(audienceRef.current);
       }
+      startAnnounceLoop();
       const warm = await openMicrophone(room);
       // The button can be released, or the app can lose focus, while the
       // microphone is still opening.
@@ -1147,6 +1185,7 @@ export default function useTalkSession(channelId, options = {}) {
         try {
           await warm.publication?.mute();
         } catch (_) {}
+        stopAnnounceLoop();
         announceRef.current?.('none');
         keepMicReady();
         return;
@@ -1182,6 +1221,7 @@ export default function useTalkSession(channelId, options = {}) {
     if (!transmittingRef.current) return;
     transmittingRef.current = false;
     setTransmitting(false);
+    stopAnnounceLoop();
     if (localRef.current) {
       await localLink.transmit(false);
       return;
@@ -1274,15 +1314,9 @@ export default function useTalkSession(channelId, options = {}) {
     if (transmittingRef.current) announceRef.current?.(next);
   }, []);
 
-  // If everyone picked leaves the channel, fall back to the whole channel.
-  // A caller that picks a member up front keeps that choice regardless.
-  useEffect(() => {
-    if (options.audiencePersistent) return;
-    if (audience.length === 0) return;
-    const live = new Set(participants.map((participant) => String(participant.id).toLowerCase()));
-    if (audience.some((email) => live.has(email))) return;
-    setAudience('everyone');
-  }, [participants, audience, setAudience, options.audiencePersistent]);
+  // A private contact is a private channel: it stays exactly as chosen — even
+  // when that member's app is closed or they are on another channel — until
+  // the member picks Everyone themselves. Nothing here drifts back on its own.
 
   return {
     status,
