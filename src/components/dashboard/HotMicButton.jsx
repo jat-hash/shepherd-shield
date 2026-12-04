@@ -25,10 +25,9 @@ export default function HotMicButton({ user }) {
     if (!message.trim()) return;
     setSending(true);
     try {
-      const me = await base44.auth.me();
+      // No sender is sent along: the Hot Mic goes out anonymously.
       const res = await base44.functions.invoke("sendHotMicNotification", {
         message: message.trim(),
-        triggered_by: me?.display_name || me?.full_name || me?.email,
       });
 
       const sent = res?.data?.sent ?? 0;
@@ -53,6 +52,7 @@ export default function HotMicButton({ user }) {
       >
         <Mic className="w-6 h-6 text-white" />
         <span className="text-white font-bold text-base tracking-wider uppercase">Hot Mic</span>
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-amber-100/80">Anonymous</span>
       </button>
 
       <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setMessage(""); }}>
@@ -65,7 +65,7 @@ export default function HotMicButton({ user }) {
 
           <div className="space-y-4 py-2">
             <p className="text-slate-400 text-xs">
-              Sends a push + in-app notification to all currently checked-in team members only.
+              Sends an anonymous push + in-app notification to all currently checked-in team members only. Your name is not shown.
             </p>
             <div>
               <Label className="text-slate-300 text-xs mb-1 block">Message</Label>

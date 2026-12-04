@@ -9,7 +9,7 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const { message, triggered_by } = body;
+    const { message } = body;
 
     if (!message || !message.trim()) {
       return Response.json({ error: 'message is required' }, { status: 400 });
@@ -22,9 +22,10 @@ Deno.serve(async (req) => {
       return Response.json({ success: true, sent: 0, message: 'No checked-in users found' });
     }
 
-    const sender = triggered_by || user.full_name || user.email || 'Leader';
+    // Anonymous broadcast: the alert reaches every checked-in member with no
+    // sender attached, so the team never learns which leader raised it.
     const title = '🎙️ Hot Mic';
-    const body_text = `${sender}: ${message.trim()}`;
+    const body_text = message.trim();
 
     let notifCreated = 0;
     let pushSent = 0;
