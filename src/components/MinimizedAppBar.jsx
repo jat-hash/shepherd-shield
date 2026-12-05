@@ -5,8 +5,8 @@
  * - App content is hidden but stays mounted (state/subscriptions alive)
  * - The radio shrinks to a small floating talk button that stays on the screen:
  *   hold it to talk, tap it to open the radio again
- * - A persistent browser notification is shown so the user can tap it from the
- *   notification shade while using other apps to jump back
+ * - No notification is raised just because the radio keeps running in the
+ *   background; the shade only gets one for a real alert or unread message
  */
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
@@ -16,7 +16,7 @@ import { useRadioSession } from "@/context/RadioSessionContext";
 import { TALK_STATUS } from "@/hooks/useTalkSession";
 
 // Show a persistent notification the user can tap from outside the browser
-function showPersistentNotification(activeAlert, unreadCount, channelName, transmitting) {
+function showPersistentNotification(activeAlert, unreadCount, channelName) {
   if (!("serviceWorker" in navigator) || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
 
@@ -28,11 +28,7 @@ function showPersistentNotification(activeAlert, unreadCount, channelName, trans
         : "Shepherd Shield — Running";
     const body = activeAlert
       ? activeAlert.message
-      : transmitting
-        ? "You are live on the radio — tap to open"
-        : unreadCount > 0
-          ? `${unreadCount} unread notification${unreadCount > 1 ? "s" : ""} — Tap to open the radio`
-          : "Radio is on in the background — tap to open";
+      : `${unreadCount} unread notification${unreadCount > 1 ? "s" : ""} — Tap to open the radio`;
 
     reg.showNotification(title, {
       body,
@@ -101,14 +97,15 @@ export default function MinimizedAppBar({ children }) {
     return () => unsub();
   }, []);
 
-  // When minimized, show persistent notification; update it when alert/unread changes
+  // When minimized, only a real alert or an unread message puts something in the
+  // notification shade — never the radio simply being on in the background.
   useEffect(() => {
-    if (minimized) {
-      showPersistentNotification(activeAlert, unreadCount, activeChannel?.name, session.transmitting);
+    if (minimized && (activeAlert || unreadCount > 0)) {
+      showPersistentNotification(activeAlert, unreadCount, activeChannel?.name);
     } else {
       clearPersistentNotification();
     }
-  }, [minimized, activeAlert, unreadCount, activeChannel?.name, session.transmitting]);
+  }, [minimized, activeAlert, unreadCount, activeChannel?.name]);
 
   // Clear persistent notification and any held transmission on unmount
   useEffect(() => () => {
