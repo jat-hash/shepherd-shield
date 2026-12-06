@@ -281,6 +281,20 @@ export default function useTalkSession(channelId, options = {}) {
   const [inputDeviceId, setInputDeviceId] = useState('');
   const [audioInputs, setAudioInputs] = useState([]);
 
+  // Every time another member keys their microphone this phone buzzes, so a
+  // transmission is felt the moment it starts, the way a radio keys up.
+  const keyedRef = useRef(new Set());
+  useEffect(() => {
+    const keyedNow = new Set(
+      participants.filter((member) => member.speaking).map((member) => member.id)
+    );
+    const freshKey = Array.from(keyedNow).some((id) => !keyedRef.current.has(id));
+    keyedRef.current = keyedNow;
+    if (!freshKey) return;
+    try { navigator.vibrate?.(70); } catch (_) {}
+    try { window.base44NativeBridge?.haptics?.impact('medium'); } catch (_) {}
+  }, [participants]);
+
   const refreshDevices = useCallback(async () => {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
