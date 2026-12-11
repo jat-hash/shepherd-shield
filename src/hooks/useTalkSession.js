@@ -231,6 +231,9 @@ export default function useTalkSession(channelId, options = {}) {
   // True while the member is on a command or emergency channel.
   const priorityRef = useRef(!!options.priority);
   priorityRef.current = !!options.priority;
+  // Called on this device when a team leader removes it from the channel.
+  const onKickedRef = useRef(options.onKicked);
+  onKickedRef.current = options.onKicked;
   const [status, setStatus] = useState(TALK_STATUS.DISCONNECTED);
   const [transport, setTransport] = useState(TALK_TRANSPORT.NONE);
   const [networkOffline, setNetworkOffline] = useState(isBrowserOffline());
@@ -873,6 +876,17 @@ export default function useTalkSession(channelId, options = {}) {
           return;
         }
 
+        // A leader removing this device from the channel.
+        if (topic === 'radio-kick') {
+          const target = String(message?.target_email || '').split('#')[0].toLowerCase();
+          if (!selfEmail || target !== selfEmail) return;
+          transmittingRef.current = false;
+          setTransmitting(false);
+          stopAnnounceLoop();
+          onKickedRef.current?.({ by: message?.by || 'A team leader' });
+          return;
+        }
+
         if (topic !== 'radio-audience') return;
         // No target (or 'everyone') is the whole channel; otherwise the member
         // addressed this transmission at one or more specific people.
@@ -1284,6 +1298,25 @@ export default function useTalkSession(channelId, options = {}) {
     }
   }, []);
 
+  // A leader removes a member from the channel: that device's radio leaves it
+  // and lands back on the channel list, where the member can rejoin.
+  const kickMember = useCallback(async (email) => {
+    const room = roomRef.current;
+    const target = String(email || '').split('#')[0].toLowerCase();
+    if (!room || !target) return false;
+    try {
+      await room.localParticipant.publishData(
+        new TextEncoder().encode(
+          JSON.stringify({ target_email: target, by: 'A team leader' })
+        ),
+        { reliable: true, topic: 'radio-kick' }
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
   const stopTransmitting = useCallback(async () => {
     if (!transmittingRef.current) return;
     transmittingRef.current = false;
@@ -1378,6 +1411,7 @@ export default function useTalkSession(channelId, options = {}) {
     warmMicrophone,
     micLocked,
     setMemberMic,
+    kickMember,
     setAudience,
     setVolume,
     micBoost,

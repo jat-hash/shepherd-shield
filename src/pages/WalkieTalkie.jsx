@@ -3,7 +3,7 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Link } from 'react-router-dom';
-import { Mic, MicOff, Settings2, Siren, Smartphone, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Settings2, Siren, Smartphone, UserX, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { TALK_STATUS, TALK_TRANSPORT } from '@/hooks/useTalkSession';
 import { useRadioSession } from '@/context/RadioSessionContext';
@@ -21,8 +21,17 @@ import { canControlRadioMics } from '@/lib/leadership';
 export default function WalkieTalkie() {
   const [user, setUser] = useState(null);
   // The app-wide radio connection: already on the main team channel since open.
-  const { channels, channelId, activeChannel, selectChannel, refreshChannels, session, checkInRequired } =
-    useRadioSession();
+  const {
+    channels,
+    channelId,
+    activeChannel,
+    selectChannel,
+    refreshChannels,
+    session,
+    checkInRequired,
+    removedFrom,
+    dismissRemoved,
+  } = useRadioSession();
   const [micState, setMicState] = useState('unknown');
   const [volume, setVolume] = useState(1);
   const [emergency, setEmergency] = useState(null);
@@ -228,6 +237,24 @@ export default function WalkieTalkie() {
           </div>
         )}
 
+        {removedFrom && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-[11px] text-amber-100">
+            <p className="flex items-center gap-2 font-bold uppercase tracking-[0.14em] text-amber-300">
+              <UserX className="h-3.5 w-3.5" /> Removed from {removedFrom.channel}
+            </p>
+            <p className="mt-1 leading-relaxed">
+              {removedFrom.by} took you off that channel. Pick a channel below to join the radio again.
+            </p>
+            <button
+              type="button"
+              onClick={dismissRemoved}
+              className="mt-2 text-[10px] font-semibold uppercase tracking-wider text-amber-200 underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {session.micLocked && (
           <div className="rounded-xl border border-red-500/50 bg-red-500/15 p-3 text-[11px] text-red-100">
             <p className="flex items-center gap-2 font-bold uppercase tracking-[0.14em] text-red-300">
@@ -272,6 +299,7 @@ export default function WalkieTalkie() {
           connected={session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE}
           canControlMics={canControlRadioMics(user)}
           onToggleMic={session.setMemberMic}
+          onKick={session.kickMember}
         />
 
         <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3">

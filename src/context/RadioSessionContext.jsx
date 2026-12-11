@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import useTalkSession, { TALK_STATUS, isPriorityChannelType } from '@/hooks/useTalkSession';
@@ -23,6 +24,7 @@ const readSavedChannel = () => {
 const saveChannel = (id) => {
   try {
     if (id) localStorage.setItem(CHANNEL_KEY, id);
+    else localStorage.removeItem(CHANNEL_KEY);
   } catch (_) {
     /* private mode */
   }
@@ -55,6 +57,10 @@ export function RadioSessionProvider({ children }) {
   const { user } = useAuth();
   const [channels, setChannels] = useState([]);
   const [channelId, setChannelId] = useState(readSavedChannel);
+  // Set when a leader removes this device from a channel: the radio stays on
+  // the channel list until the member picks a channel again.
+  const [removedFrom, setRemovedFrom] = useState(null);
+  const removedRef = useRef(false);
 
   // The radio is only live while the member is checked in on site.
   // Nursery members share the main team channel with security, so every
@@ -87,6 +93,8 @@ export function RadioSessionProvider({ children }) {
       setChannels(visible);
       if (!visible.length) return;
       setChannelId((current) => {
+        // Removed by a leader: the member stays on the channel list to choose.
+        if (removedRef.current) return null;
         if (!nurseryStaff && current && visible.some((channel) => channel.id === current)) {
           return current;
         }
@@ -114,9 +122,24 @@ export function RadioSessionProvider({ children }) {
   // Emergency and command channels outrank ordinary traffic on this radio.
   const priorityChannel = isPriorityChannelType(activeChannel?.channel_type);
 
+  // A leader removed this device from the channel: leave it straight away and
+  // return to the channel list, where the member can join any channel again.
+  const handleKicked = useCallback(
+    ({ by } = {}) => {
+      const name = activeChannel?.name || 'the channel';
+      removedRef.current = true;
+      saveChannel(null);
+      setChannelId(null);
+      setRemovedFrom({ channel: name, by: by || 'A team leader' });
+      toast(`${by || 'A team leader'} removed you from ${name}. Pick a channel to rejoin.`);
+    },
+    [activeChannel?.name]
+  );
+
   const session = useTalkSession(radioAllowed ? channelId : null, {
     audiencePersistent: true,
     priority: priorityChannel,
+    onKicked: handleKicked,
   });
 
   // The radio is usable as soon as it holds a channel. Patrols move between
@@ -154,6 +177,8 @@ export function RadioSessionProvider({ children }) {
 
   const selectChannel = useCallback(
     (id) => {
+      removedRef.current = false;
+      setRemovedFrom(null);
       saveChannel(id);
       setChannelId(id);
       session.resumeAudio();
@@ -161,11 +186,18 @@ export function RadioSessionProvider({ children }) {
     [session.resumeAudio]
   );
 
+  const dismissRemoved = useCallback(() => {
+    removedRef.current = false;
+    setRemovedFrom(null);
+  }, []);
+
   const value = {
     channels,
     channelId,
     activeChannel,
     selectChannel,
+    removedFrom,
+    dismissRemoved,
     refreshChannels: loadChannels,
     session,
     radioReady,

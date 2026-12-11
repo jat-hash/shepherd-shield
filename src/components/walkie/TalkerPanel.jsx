@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mic, MicOff, Users } from 'lucide-react';
+import { Mic, MicOff, UserX, Users } from 'lucide-react';
 import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 
 export default function TalkerPanel({
@@ -12,9 +12,12 @@ export default function TalkerPanel({
   connected,
   canControlMics = false,
   onToggleMic,
+  onKick,
 }) {
   // Members whose microphone a leader has closed from this phone.
   const [mutedIds, setMutedIds] = useState([]);
+  // A removal is confirmed by a second tap, so nobody is kicked by accident.
+  const [confirmKickId, setConfirmKickId] = useState(null);
 
   // The open microphone is the exact push-to-talk state, so a headset button
   // press lights the person up immediately; voice detection is the backup.
@@ -29,6 +32,19 @@ export default function TalkerPanel({
     const muted = !mutedIds.includes(key);
     setMutedIds((prev) => (muted ? [...prev, key] : prev.filter((entry) => entry !== key)));
     onToggleMic?.(key, muted);
+  };
+
+  // First tap arms the removal, the second one takes the member off the channel.
+  const kick = (participant) => {
+    const key = String(participant?.id || '').split('#')[0].toLowerCase();
+    if (!key) return;
+    if (confirmKickId !== key) {
+      setConfirmKickId(key);
+      setTimeout(() => setConfirmKickId((current) => (current === key ? null : current)), 4000);
+      return;
+    }
+    setConfirmKickId(null);
+    onKick?.(key);
   };
 
   return (
@@ -117,6 +133,28 @@ export default function TalkerPanel({
                   >
                     {muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
                   </button>
+                )}
+                {canControlMics && (
+                  confirmKickId === String(participant.id).toLowerCase() ? (
+                    <button
+                      type="button"
+                      onClick={() => kick(participant)}
+                      className="rounded-full border border-red-400/60 bg-red-500/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-200"
+                      aria-label={`Confirm removing ${participant.name}`}
+                    >
+                      Kick
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => kick(participant)}
+                      className="rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-red-400 hover:text-red-300"
+                      title={`Remove ${participant.name} from this channel`}
+                      aria-label="Remove from channel"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                    </button>
+                  )
                 )}
               </span>
             </div>
