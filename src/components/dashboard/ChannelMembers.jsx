@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
-import { Users, ChevronDown, Check, Mic } from 'lucide-react';
+import { toast } from 'sonner';
+import { Users, ChevronDown, Check, Mic, UserX } from 'lucide-react';
 import useRadioPresence from '@/hooks/useRadioPresence';
 import { useRadioSession } from '@/context/RadioSessionContext';
 import { useAuth } from '@/lib/AuthContext';
+import { canControlRadioMics } from '@/lib/leadership';
 import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 
 const canJoin = (member, channel) => {
@@ -23,9 +25,14 @@ const canJoin = (member, channel) => {
 export default function ChannelMembers({ channel, audience = [], onSelect, liveEmails = [] }) {
   const [members, setMembers] = useState([]);
   const [open, setOpen] = useState(false);
+  // A member a leader has just taken off the channel, hidden until the list
+  // catches up on its own.
+  const [removed, setRemoved] = useState([]);
+  const [confirmRemove, setConfirmRemove] = useState(null);
   const { presence } = useRadioPresence();
-  const { speakingEmails, radioReady } = useRadioSession();
+  const { speakingEmails, radioReady, session } = useRadioSession();
   const { user } = useAuth();
+  const canRemove = canControlRadioMics(user);
 
   const selected = Array.isArray(audience) ? audience : [];
 
@@ -104,8 +111,11 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
 
   // Anyone actually on the channel is listed even when the team directory is not
   // readable for this member, so the panel never claims the channel is empty.
-  const roster = [...members];
+  const roster = [...members].filter(
+    (member) => !removed.includes(String(member.email).toLowerCase())
+  );
   [...liveEntries, ...standbyEntries].forEach((entry) => {
+    if (removed.includes(entry.email)) return;
     if (roster.some((member) => String(member.email).toLowerCase() === entry.email)) return;
     roster.push({ email: entry.email, name: entry.name });
   });
@@ -154,6 +164,27 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
   const pickEveryone = () => {
     apply([]);
     setOpen(false);
+  };
+
+  // Removing a member takes them off the channel: their device is sent back to
+  // the channel list, and the standby record a closed app left is cleared.
+  const removeMember = async (member) => {
+    const key = String(member?.email || '').toLowerCase();
+    if (!key) return;
+    if (confirmRemove !== key) {
+      setConfirmRemove(key);
+      setTimeout(() => setConfirmRemove((current) => (current === key ? null : current)), 4000);
+      return;
+    }
+    setConfirmRemove(null);
+    setRemoved((prev) => [...prev, key]);
+    session.kickMember?.(key);
+    try {
+      await base44.functions.invoke('removeFromRadioChannel', { email: key });
+      toast(`${member.name} removed from ${channel.name}`);
+    } catch (_) {
+      toast.error(`Could not remove ${member.name}`);
+    }
   };
 
   return (
@@ -221,11 +252,9 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
             const standby = !onChannel && !elsewhere && standbyHere.has(String(member.email).toLowerCase());
             const picked = selected.includes(String(member.email).toLowerCase());
             return (
-              <button
+              <div
                 key={member.email}
-                type="button"
-                onClick={() => toggle(member.email)}
-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors ${
+                className={`flex items-center gap-1 rounded-md transition-colors ${
                   talking
                     ? 'bg-emerald-500/15 text-white ring-1 ring-inset ring-emerald-400/50'
                     : picked
@@ -233,6 +262,11 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                     : 'text-slate-300 hover:bg-white/5'
                 }`}
               >
+                <button
+                  type="button"
+                  onClick={() => toggle(member.email)}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left text-xs"
+                >
                 <span className="flex min-w-0 items-center gap-2">
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -274,7 +308,30 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                   )}
                   {picked && <Check className="h-3.5 w-3.5 text-[#d4a843]" />}
                 </span>
-              </button>
+                </button>
+                {canRemove && (onChannel || standby) && (
+                  confirmRemove === String(member.email).toLowerCase() ? (
+                    <button
+                      type="button"
+                      onClick={() => removeMember(member)}
+                      className="mr-1.5 shrink-0 rounded-full border border-red-400/60 bg-red-500/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-200"
+                      aria-label={`Confirm removing ${member.name}`}
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => removeMember(member)}
+                      className="mr-1.5 shrink-0 rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-red-400 hover:text-red-300"
+                      title={`Remove ${member.name} from this channel`}
+                      aria-label="Remove from channel"
+                    >
+                      <UserX className="h-3 w-3" />
+                    </button>
+                  )
+                )}
+              </div>
             );
           })}
 
