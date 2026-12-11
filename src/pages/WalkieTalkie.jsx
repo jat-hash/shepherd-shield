@@ -3,7 +3,7 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Link } from 'react-router-dom';
-import { Mic, Settings2, Siren, Smartphone, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Settings2, Siren, Smartphone, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { TALK_STATUS, TALK_TRANSPORT } from '@/hooks/useTalkSession';
 import { useRadioSession } from '@/context/RadioSessionContext';
@@ -16,6 +16,7 @@ import BluetoothRadioLinkCard from '@/components/walkie/BluetoothRadioLinkCard';
 import TalkerPanel from '@/components/walkie/TalkerPanel';
 import AudienceSelector from '@/components/walkie/AudienceSelector';
 import EmergencyBroadcast from '@/components/walkie/EmergencyBroadcast';
+import { canControlRadioMics } from '@/lib/leadership';
 
 export default function WalkieTalkie() {
   const [user, setUser] = useState(null);
@@ -106,6 +107,7 @@ export default function WalkieTalkie() {
 
   const canTalk =
     !checkInRequired &&
+    !session.micLocked &&
     !!channelId &&
     (session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE);
   const isDirectLink = session.transport === TALK_TRANSPORT.DIRECT;
@@ -226,6 +228,18 @@ export default function WalkieTalkie() {
           </div>
         )}
 
+        {session.micLocked && (
+          <div className="rounded-xl border border-red-500/50 bg-red-500/15 p-3 text-[11px] text-red-100">
+            <p className="flex items-center gap-2 font-bold uppercase tracking-[0.14em] text-red-300">
+              <MicOff className="h-3.5 w-3.5" /> Microphone closed
+            </p>
+            <p className="mt-1 leading-relaxed">
+              {session.micLocked} turned your microphone off on this channel. It stays off until they turn it
+              back on.
+            </p>
+          </div>
+        )}
+
         {session.error && (
           <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[11px] text-red-200">
             {session.error}
@@ -256,6 +270,8 @@ export default function WalkieTalkie() {
           nearbyCount={session.nearbyPeers.length}
           selfName={user?.full_name || user?.email}
           connected={session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE}
+          canControlMics={canControlRadioMics(user)}
+          onToggleMic={session.setMemberMic}
         />
 
         <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3">

@@ -245,6 +245,9 @@ export default function useTalkSession(channelId, options = {}) {
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [error, setError] = useState(null);
   const [audience, setAudienceState] = useState([]);
+  // A team leader can close this device's microphone from their own phone (a
+  // hot mic left open on the channel). It stays closed until they release it.
+  const [micLocked, setMicLocked] = useState(null);
   // A member who is calling this device privately, so the reply can go back to
   // them and the panel can say whose call is being answered.
   const [privateFrom, setPrivateFrom] = useState(null);
@@ -398,6 +401,7 @@ export default function useTalkSession(channelId, options = {}) {
   // Opens the microphone before anyone presses talk, so the press has almost
   // nothing left to do. Only runs once the member has already allowed it.
   const warmMicrophone = useCallback(async () => {
+    if (micLocked) return;
     const room = roomRef.current;
     if (!room || room.state !== ConnectionState.Connected) return;
     const ready = warmMicRef.current;
@@ -426,7 +430,7 @@ export default function useTalkSession(channelId, options = {}) {
     } catch (_) {
       /* the press opens it instead */
     }
-  }, [releaseMic]);
+  }, [releaseMic, micLocked]);
 
   // The ready microphone is published once and then only muted or unmuted,
   // which is what makes every press after the first instant.
@@ -837,18 +841,43 @@ export default function useTalkSession(channelId, options = {}) {
         syncParticipants();
       })
       .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
-        if (topic !== 'radio-audience' || !participant || localRef.current) return;
+        if (!participant || localRef.current) return;
         let message = null;
         try {
           message = JSON.parse(new TextDecoder().decode(payload));
         } catch (_) {
           return;
         }
+        const selfEmail = String(selfEmailRef.current || '').split('#')[0].toLowerCase();
+
+        // A leader closing (or releasing) this device's microphone.
+        if (topic === 'radio-mic-control') {
+          const target = String(message?.target_email || '').split('#')[0].toLowerCase();
+          if (!selfEmail || target !== selfEmail) return;
+          if (!message?.muted) {
+            setMicLocked(null);
+            setError(null);
+            return;
+          }
+          transmittingRef.current = false;
+          setTransmitting(false);
+          stopAnnounceLoop();
+          setMicLocked(message?.by || 'A team leader');
+          announceRef.current?.('none');
+          const warm = warmMicRef.current;
+          if (warm?.publication) {
+            warm.publication.mute().catch(() => {});
+          } else {
+            room.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+          }
+          return;
+        }
+
+        if (topic !== 'radio-audience') return;
         // No target (or 'everyone') is the whole channel; otherwise the member
         // addressed this transmission at one or more specific people.
         const rawTargets = message?.targets ?? message?.audience;
         const targets = normalizeAudience(rawTargets);
-        const selfEmail = String(selfEmailRef.current || '').split('#')[0].toLowerCase();
         const meantForMe = targets.length === 0 || targets.includes(selfEmail);
         if (meantForMe && targets.length > 0) {
           const senderEmail = String(participant.identity || '').split('#')[0].toLowerCase();
@@ -1146,6 +1175,10 @@ export default function useTalkSession(channelId, options = {}) {
   const startTransmitting = useCallback(async () => {
     if (transmittingRef.current) return;
     if (!channelId) return;
+    if (micLocked) {
+      setError('A team leader muted your microphone. Ask them to turn it back on.');
+      return;
+    }
 
     if (localRef.current) {
       transmittingRef.current = true;
@@ -1230,7 +1263,26 @@ export default function useTalkSession(channelId, options = {}) {
       setTransmitting(false);
       setError('Microphone access is required to talk. Allow the microphone and try again.');
     }
-  }, [channelId, openMicrophone, keepMicReady]);
+  }, [channelId, openMicrophone, keepMicReady, micLocked]);
+
+  // A leader turns another member's microphone off (a hot mic left open on the
+  // channel) or back on, from their own phone.
+  const setMemberMic = useCallback(async (email, muted) => {
+    const room = roomRef.current;
+    const target = String(email || '').split('#')[0].toLowerCase();
+    if (!room || !target) return false;
+    try {
+      await room.localParticipant.publishData(
+        new TextEncoder().encode(
+          JSON.stringify({ target_email: target, muted: !!muted, by: 'A team leader' })
+        ),
+        { reliable: true, topic: 'radio-mic-control' }
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, []);
 
   const stopTransmitting = useCallback(async () => {
     if (!transmittingRef.current) return;
@@ -1324,6 +1376,8 @@ export default function useTalkSession(channelId, options = {}) {
     startTransmitting,
     stopTransmitting,
     warmMicrophone,
+    micLocked,
+    setMemberMic,
     setAudience,
     setVolume,
     micBoost,

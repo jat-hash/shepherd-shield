@@ -1,5 +1,6 @@
-import React from 'react';
-import { Mic, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { Mic, MicOff, Users } from 'lucide-react';
+import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 
 export default function TalkerPanel({
   participants,
@@ -9,13 +10,26 @@ export default function TalkerPanel({
   nearbyCount,
   selfName,
   connected,
+  canControlMics = false,
+  onToggleMic,
 }) {
+  // Members whose microphone a leader has closed from this phone.
+  const [mutedIds, setMutedIds] = useState([]);
+
   // The open microphone is the exact push-to-talk state, so a headset button
   // press lights the person up immediately; voice detection is the backup.
   const isTalking = (participant) =>
     talkerIds.includes(participant.id) ||
     participant.speaking ||
     activeSpeakerIds.includes(participant.id);
+
+  const toggleMic = (email) => {
+    const key = String(email || '').split('#')[0].toLowerCase();
+    if (!key) return;
+    const muted = !mutedIds.includes(key);
+    setMutedIds((prev) => (muted ? [...prev, key] : prev.filter((entry) => entry !== key)));
+    onToggleMic?.(key, muted);
+  };
 
   return (
     <div className="rounded-xl border border-white/10 bg-white/5 p-3">
@@ -34,16 +48,19 @@ export default function TalkerPanel({
             selfSpeaking ? 'bg-emerald-500/15 ring-1 ring-emerald-400/40' : 'bg-[#0a1128]/60'
           }`}
         >
-          <span
-            className={`text-xs ${
-              selfSpeaking
-                ? 'font-semibold text-emerald-200'
-                : connected
-                ? 'text-slate-300'
-                : 'text-slate-500'
-            }`}
-          >
-            {selfName || 'You'}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {selfSpeaking && <TransmitIndicator />}
+            <span
+              className={`truncate text-xs ${
+                selfSpeaking
+                  ? 'font-semibold text-emerald-200'
+                  : connected
+                  ? 'text-slate-300'
+                  : 'text-slate-500'
+              }`}
+            >
+              {selfName || 'You'}
+            </span>
           </span>
           {selfSpeaking ? (
             <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
@@ -66,17 +83,42 @@ export default function TalkerPanel({
 
         {participants.map((participant) => {
           const speaking = isTalking(participant);
+          const muted = mutedIds.includes(String(participant.id).toLowerCase());
           return (
             <div
               key={participant.id}
-              className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors ${
+              className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
                 speaking ? 'bg-emerald-500/15 ring-1 ring-emerald-400/40' : 'bg-[#0a1128]/60'
               }`}
             >
-              <span className={`text-xs ${speaking ? 'font-semibold text-emerald-200' : 'text-slate-300'}`}>
-                {participant.name}
+              <span className="flex min-w-0 items-center gap-1.5">
+                {speaking && <TransmitIndicator />}
+                <span
+                  className={`truncate text-xs ${
+                    speaking ? 'font-semibold text-emerald-200' : 'text-slate-300'
+                  }`}
+                >
+                  {participant.name}
+                </span>
               </span>
-              {speaking && <Mic className="h-3.5 w-3.5 animate-pulse text-emerald-300" />}
+              <span className="flex shrink-0 items-center gap-1.5">
+                {speaking && <Mic className="h-3.5 w-3.5 animate-pulse text-emerald-300" />}
+                {canControlMics && (
+                  <button
+                    type="button"
+                    onClick={() => toggleMic(participant.id)}
+                    className={`rounded-full border p-1 transition-colors ${
+                      muted
+                        ? 'border-red-400/60 bg-red-500/20 text-red-300'
+                        : 'border-white/15 bg-white/5 text-slate-400 hover:border-[#d4a843] hover:text-[#d4a843]'
+                    }`}
+                    title={muted ? `Turn ${participant.name}'s mic back on` : `Mute ${participant.name}'s mic`}
+                    aria-label={muted ? 'Turn mic back on' : 'Mute mic'}
+                  >
+                    {muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </span>
             </div>
           );
         })}

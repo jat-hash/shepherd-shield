@@ -4,6 +4,7 @@ import { Users, ChevronDown, Check, Mic } from 'lucide-react';
 import useRadioPresence from '@/hooks/useRadioPresence';
 import { useRadioSession } from '@/context/RadioSessionContext';
 import { useAuth } from '@/lib/AuthContext';
+import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 
 const canJoin = (member, channel) => {
   const roles = (channel?.allowed_roles || []).map((role) => String(role).toLowerCase());
@@ -246,6 +247,7 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                         : 'bg-slate-600'
                     }`}
                   />
+                  {talking && <TransmitIndicator />}
                   <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
                     {member.name}
                   </span>

@@ -46,6 +46,14 @@ export function canBroadcastNotifications(user) {
   return LEADERSHIP_EMAILS.includes((user.email || "").toLowerCase());
 }
 
+// Users authorized to mute or unmute another member's radio microphone
+// (admins always allowed).
+export function canControlRadioMics(user) {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  return LEADERSHIP_EMAILS.includes((user.email || "").toLowerCase());
+}
+
 // Users authorized to view the Property Monitor page (admins always allowed).
 export function canAccessPropertyMonitor(user) {
   if (!user) return false;
