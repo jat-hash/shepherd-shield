@@ -39,6 +39,14 @@ const INPUT_KEY = 'shepherd-radio-input';
 // The radio always runs on the low-bandwidth voice preset: a fraction of the
 // data, with silence suppression, so it keeps working on a weak connection.
 const AUDIO_PRESET = { maxBitrate: 20000, dtx: true, red: true };
+
+// Command and emergency channels take priority over ordinary traffic: their
+// voice is played at full volume whatever the volume setting, and their
+// microphone is sent with extra redundancy so it survives a weak connection.
+const PRIORITY_CHANNEL_TYPES = new Set(['emergency', 'supervisors', 'management']);
+export const isPriorityChannelType = (type) =>
+  PRIORITY_CHANNEL_TYPES.has(String(type || '').trim().toLowerCase());
+const AUDIO_PRESET_PRIORITY = { maxBitrate: 24000, dtx: true, red: true };
 const readStored = (key) => {
   try {
     return localStorage.getItem(key) || '';
@@ -220,6 +228,9 @@ const mapPeer = (peer) => ({
 });
 
 export default function useTalkSession(channelId, options = {}) {
+  // True while the member is on a command or emergency channel.
+  const priorityRef = useRef(!!options.priority);
+  priorityRef.current = !!options.priority;
   const [status, setStatus] = useState(TALK_STATUS.DISCONNECTED);
   const [transport, setTransport] = useState(TALK_TRANSPORT.NONE);
   const [networkOffline, setNetworkOffline] = useState(isBrowserOffline());
@@ -470,7 +481,7 @@ export default function useTalkSession(channelId, options = {}) {
     warm.publication = await room.localParticipant.publishTrack(track, {
       name: 'microphone',
       source: Track.Source.Microphone,
-      audioPreset: AUDIO_PRESET,
+      audioPreset: priorityRef.current ? AUDIO_PRESET_PRIORITY : AUDIO_PRESET,
     });
     return warm;
   }, []);
@@ -532,13 +543,22 @@ export default function useTalkSession(channelId, options = {}) {
       const ownSession =
         !!selfEmail && String(participant.identity || '').split('#')[0].toLowerCase() === selfEmail;
       const silenced = ownSession || mutedRef.current.has(participant.identity);
+      // A command or emergency channel is heard at full volume even when the
+      // volume slider is turned down: a weak transmission still comes through.
+      const level = priorityRef.current ? Math.max(value, 1) : value;
       try {
-        participant.setVolume(silenced ? 0 : value);
+        participant.setVolume(silenced ? 0 : level);
       } catch (_) {
         /* participant may already be gone */
       }
     });
   };
+
+  // Switching onto (or off) a command channel changes how loudly the channel is
+  // heard, so the live participants are levelled again straight away.
+  useEffect(() => {
+    applyVolume(roomRef.current, volumeRef.current);
+  }, [options.priority]);
 
   // A voice that is not addressed to this device is unsubscribed at the track
   // level: it never reaches the speaker at all, so a private call cannot be

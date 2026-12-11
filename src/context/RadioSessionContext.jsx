@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
-import useTalkSession, { TALK_STATUS } from '@/hooks/useTalkSession';
+import useTalkSession, { TALK_STATUS, isPriorityChannelType } from '@/hooks/useTalkSession';
 import useBluetoothPtt from '@/hooks/useBluetoothPtt';
 import useRadioStandby from '@/hooks/useRadioStandby';
 import useCheckInStatus from '@/hooks/useCheckInStatus';
@@ -110,7 +110,14 @@ export function RadioSessionProvider({ children }) {
     return () => window.removeEventListener('app:refresh', loadChannels);
   }, [user, loadChannels]);
 
-  const session = useTalkSession(radioAllowed ? channelId : null, { audiencePersistent: true });
+  const activeChannel = channels.find((channel) => channel.id === channelId) || null;
+  // Emergency and command channels outrank ordinary traffic on this radio.
+  const priorityChannel = isPriorityChannelType(activeChannel?.channel_type);
+
+  const session = useTalkSession(radioAllowed ? channelId : null, {
+    audiencePersistent: true,
+    priority: priorityChannel,
+  });
 
   // The radio is usable as soon as it holds a channel. Patrols move between
   // screens, so the headset button is armed here for the whole app rather than
@@ -157,7 +164,7 @@ export function RadioSessionProvider({ children }) {
   const value = {
     channels,
     channelId,
-    activeChannel: channels.find((channel) => channel.id === channelId) || null,
+    activeChannel,
     selectChannel,
     refreshChannels: loadChannels,
     session,
