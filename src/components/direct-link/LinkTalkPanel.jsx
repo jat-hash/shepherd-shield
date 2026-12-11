@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Mic, PhoneOff } from 'lucide-react';
+import ActiveTalkers from '@/components/direct-link/ActiveTalkers';
 
 const STATE_TEXT = {
   new: 'Connecting…',
@@ -45,6 +46,8 @@ export default function LinkTalkPanel({
           {STATE_TEXT[connectionState] || STATE_TEXT.connecting}
         </span>
       </div>
+
+      <ActiveTalkers selfTalking={talking} remoteStream={remoteStream} />
 
       <button
         onPointerDown={begin}

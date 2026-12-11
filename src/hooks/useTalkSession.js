@@ -1137,7 +1137,9 @@ export default function useTalkSession(channelId, options = {}) {
       setNearbyPeers(peers);
       setParticipants(peers.map(mapPeer));
       setStatus(peers.length ? TALK_STATUS.ONLINE : TALK_STATUS.SEARCHING);
-    }, 8000);
+      // Polled often enough that whoever is talking on the direct link shows
+      // on the talker panel while they are still speaking.
+    }, 2000);
     return () => clearInterval(id);
   }, [channelId]);
 
