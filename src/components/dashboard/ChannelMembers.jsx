@@ -29,6 +29,8 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
   // catches up on its own.
   const [removed, setRemoved] = useState([]);
   const [confirmRemove, setConfirmRemove] = useState(null);
+  // Today's postings, so the leader can see where each member is assigned.
+  const [assignments, setAssignments] = useState({});
   const { presence } = useRadioPresence();
   const { speakingEmails, radioReady, session } = useRadioSession();
   const { user } = useAuth();
@@ -60,6 +62,32 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
   useEffect(() => {
     setOpen(false);
   }, [channel?.id]);
+
+  // Where each member is posted today, read once so the roster can name the
+  // assignment beside the person before the leader calls them.
+  useEffect(() => {
+    const now = new Date();
+    const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    let cancelled = false;
+    base44.entities.Assignment.filter({ service_date: dateKey }, { limit: 300 })
+      .then((page) => {
+        if (cancelled) return;
+        const map = {};
+        (page?.items || []).forEach((item) => {
+          const key = String(item.assigned_to_email || '').toLowerCase();
+          if (!key || !item.position_name) return;
+          if (!map[key]) map[key] = [];
+          if (!map[key].includes(item.position_name)) map[key].push(item.position_name);
+        });
+        setAssignments(map);
+      })
+      .catch(() => setAssignments({}));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!channel) return null;
 
@@ -144,6 +172,8 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
 
   const nameOf = (email) =>
     roster.find((member) => String(member.email).toLowerCase() === email)?.name || email;
+  // The assignment a member is posted to today, if they have one.
+  const assignmentOf = (email) => (assignments[String(email || '').toLowerCase()] || []).join(' · ');
   const selectedNames = selected.map(nameOf);
   const selectedSummary =
     selectedNames.length === 0
@@ -267,24 +297,31 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                   onClick={() => toggle(member.email)}
                   className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left text-xs"
                 >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                      talking
-                        ? 'animate-pulse bg-emerald-400'
-                        : onChannel
-                        ? 'bg-emerald-400'
-                        : standby
-                        ? 'bg-[#d4a843]'
-                        : elsewhere
-                        ? 'bg-amber-400'
-                        : 'bg-slate-600'
-                    }`}
-                  />
-                  {talking && <TransmitIndicator />}
-                  <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
-                    {member.name}
+                <span className="flex min-w-0 flex-col">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        talking
+                          ? 'animate-pulse bg-emerald-400'
+                          : onChannel
+                          ? 'bg-emerald-400'
+                          : standby
+                          ? 'bg-[#d4a843]'
+                          : elsewhere
+                          ? 'bg-amber-400'
+                          : 'bg-slate-600'
+                      }`}
+                    />
+                    {talking && <TransmitIndicator />}
+                    <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
+                      {member.name}
+                    </span>
                   </span>
+                  {assignmentOf(member.email) && (
+                    <span className="truncate pl-3.5 text-[9px] font-medium uppercase tracking-wide text-[#d4a843]/80">
+                      {assignmentOf(member.email)}
+                    </span>
+                  )}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {talking ? (
