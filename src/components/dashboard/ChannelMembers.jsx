@@ -179,7 +179,10 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
     if (!key) return;
     session.resetMember?.(key);
     try {
-      await base44.functions.invoke('removeFromRadioChannel', { email: key });
+      await base44.functions.invoke('removeFromRadioChannel', {
+        email: key,
+        channel_name: channel.name,
+      });
     } catch (_) {
       /* the standby record clears on its own when they rejoin */
     }

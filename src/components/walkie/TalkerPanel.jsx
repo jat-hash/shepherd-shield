@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { toast } from 'sonner';
 import { Mic, MicOff, RotateCcw, Users } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import { useRadioSession } from '@/context/RadioSessionContext';
 import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 import MemberAssignmentDialog from '@/components/radio/MemberAssignmentDialog';
 import useTodayAssignments, { assignmentLabel } from '@/hooks/useTodayAssignments';
@@ -22,6 +24,7 @@ export default function TalkerPanel({
   // The member whose assignment details are open.
   const [viewing, setViewing] = useState(null);
   const assignments = useTodayAssignments();
+  const { activeChannel } = useRadioSession();
 
   // The open microphone is the exact push-to-talk state, so a headset button
   // press lights the person up immediately; voice detection is the backup.
@@ -46,6 +49,13 @@ export default function TalkerPanel({
     const key = String(participant?.id || '').split('#')[0].toLowerCase();
     if (!key) return;
     onReset?.(key);
+    // Tells the member they were reset, and clears a closed app's standby entry.
+    base44.functions
+      .invoke('removeFromRadioChannel', {
+        email: key,
+        channel_name: activeChannel?.name || 'the radio channel',
+      })
+      .catch(() => {});
     toast(`Resetting ${participant.name} — they rejoin in a moment`);
   };
 
