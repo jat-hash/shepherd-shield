@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Users, ChevronDown, Check, Mic, RotateCcw } from 'lucide-react';
 import useRadioPresence from '@/hooks/useRadioPresence';
 import useTodayAssignments, { assignmentLabel } from '@/hooks/useTodayAssignments';
+import { roleLabel } from '@/hooks/useMemberRoles';
 import MemberAssignmentDialog from '@/components/radio/MemberAssignmentDialog';
 import { useRadioSession } from '@/context/RadioSessionContext';
 import { useAuth } from '@/lib/AuthContext';
@@ -49,6 +50,7 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
           .map((member) => ({
             email: member.email,
             name: member.full_name || member.email,
+            role: member.role || 'user',
           }))
           .sort((a, b) => a.name.localeCompare(b.name));
         setMembers(allowed);
@@ -149,6 +151,13 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
   // The assignment a member is posted to today, if they have one.
   const assignmentsOf = (email) => assignments[String(email || '').toLowerCase()] || [];
   const assignmentOf = (email) => assignmentLabel(assignmentsOf(email));
+  // The member's role in the team, shown beside their name.
+  const roleOf = (email) =>
+    roleLabel(
+      members.find(
+        (member) => String(member.email).toLowerCase() === String(email || '').toLowerCase()
+      )?.role
+    );
   const selectedNames = selected.map(nameOf);
   const selectedSummary =
     selectedNames.length === 0
@@ -290,6 +299,11 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                       <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
                         {member.name}
                       </span>
+                      {roleOf(member.email) && (
+                        <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 text-[8px] font-bold uppercase tracking-wide text-slate-400">
+                          {roleOf(member.email)}
+                        </span>
+                      )}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       {talking ? (

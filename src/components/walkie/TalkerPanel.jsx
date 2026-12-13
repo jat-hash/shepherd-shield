@@ -6,6 +6,7 @@ import { useRadioSession } from '@/context/RadioSessionContext';
 import TransmitIndicator from '@/components/walkie/TransmitIndicator';
 import MemberAssignmentDialog from '@/components/radio/MemberAssignmentDialog';
 import useTodayAssignments, { assignmentLabel } from '@/hooks/useTodayAssignments';
+import useMemberRoles, { roleLabel } from '@/hooks/useMemberRoles';
 
 export default function TalkerPanel({
   participants,
@@ -24,6 +25,7 @@ export default function TalkerPanel({
   // The member whose assignment details are open.
   const [viewing, setViewing] = useState(null);
   const assignments = useTodayAssignments();
+  const roles = useMemberRoles();
   const { activeChannel } = useRadioSession();
 
   // The open microphone is the exact push-to-talk state, so a headset button
@@ -130,6 +132,11 @@ export default function TalkerPanel({
                   >
                     {participant.name}
                   </span>
+                  {roleLabel(roles[String(participant.id).toLowerCase()]) && (
+                    <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 text-[8px] font-bold uppercase tracking-wide text-slate-400">
+                      {roleLabel(roles[String(participant.id).toLowerCase()])}
+                    </span>
+                  )}
                 </span>
                 {posted && (
                   <button
