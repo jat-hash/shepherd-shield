@@ -299,7 +299,7 @@ export default function WalkieTalkie() {
           connected={session.status === TALK_STATUS.ONLINE || session.status === TALK_STATUS.OFFLINE}
           canControlMics={canControlRadioMics(user)}
           onToggleMic={session.setMemberMic}
-          onKick={session.kickMember}
+          onReset={session.resetMember}
         />
 
         <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3">

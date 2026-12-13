@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
-import { Users, ChevronDown, Check, Mic, UserX } from 'lucide-react';
+import { Users, ChevronDown, Check, Mic, RotateCcw } from 'lucide-react';
 import useRadioPresence from '@/hooks/useRadioPresence';
+import useTodayAssignments, { assignmentLabel } from '@/hooks/useTodayAssignments';
+import MemberAssignmentDialog from '@/components/radio/MemberAssignmentDialog';
 import { useRadioSession } from '@/context/RadioSessionContext';
 import { useAuth } from '@/lib/AuthContext';
 import { canControlRadioMics } from '@/lib/leadership';
@@ -25,16 +27,14 @@ const canJoin = (member, channel) => {
 export default function ChannelMembers({ channel, audience = [], onSelect, liveEmails = [] }) {
   const [members, setMembers] = useState([]);
   const [open, setOpen] = useState(false);
-  // A member a leader has just taken off the channel, hidden until the list
-  // catches up on its own.
-  const [removed, setRemoved] = useState([]);
-  const [confirmRemove, setConfirmRemove] = useState(null);
-  // Today's postings, so the leader can see where each member is assigned.
-  const [assignments, setAssignments] = useState({});
+  // The member whose assignment details are open.
+  const [viewing, setViewing] = useState(null);
   const { presence } = useRadioPresence();
+  // Today's postings, so the leader sees where each member is assigned.
+  const assignments = useTodayAssignments();
   const { speakingEmails, radioReady, session } = useRadioSession();
   const { user } = useAuth();
-  const canRemove = canControlRadioMics(user);
+  const canReset = canControlRadioMics(user);
 
   const selected = Array.isArray(audience) ? audience : [];
 
@@ -63,31 +63,8 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
     setOpen(false);
   }, [channel?.id]);
 
-  // Where each member is posted today, read once so the roster can name the
-  // assignment beside the person before the leader calls them.
-  useEffect(() => {
-    const now = new Date();
-    const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-      now.getDate()
-    ).padStart(2, '0')}`;
-    let cancelled = false;
-    base44.entities.Assignment.filter({ service_date: dateKey }, { limit: 300 })
-      .then((page) => {
-        if (cancelled) return;
-        const map = {};
-        (page?.items || []).forEach((item) => {
-          const key = String(item.assigned_to_email || '').toLowerCase();
-          if (!key || !item.position_name) return;
-          if (!map[key]) map[key] = [];
-          if (!map[key].includes(item.position_name)) map[key].push(item.position_name);
-        });
-        setAssignments(map);
-      })
-      .catch(() => setAssignments({}));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Where each member is posted today comes from the shared hook above, so the
+  // roster can name the assignment beside the person before the leader calls.
 
   if (!channel) return null;
 
@@ -139,11 +116,8 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
 
   // Anyone actually on the channel is listed even when the team directory is not
   // readable for this member, so the panel never claims the channel is empty.
-  const roster = [...members].filter(
-    (member) => !removed.includes(String(member.email).toLowerCase())
-  );
+  const roster = [...members];
   [...liveEntries, ...standbyEntries].forEach((entry) => {
-    if (removed.includes(entry.email)) return;
     if (roster.some((member) => String(member.email).toLowerCase() === entry.email)) return;
     roster.push({ email: entry.email, name: entry.name });
   });
@@ -173,7 +147,8 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
   const nameOf = (email) =>
     roster.find((member) => String(member.email).toLowerCase() === email)?.name || email;
   // The assignment a member is posted to today, if they have one.
-  const assignmentOf = (email) => (assignments[String(email || '').toLowerCase()] || []).join(' · ');
+  const assignmentsOf = (email) => assignments[String(email || '').toLowerCase()] || [];
+  const assignmentOf = (email) => assignmentLabel(assignmentsOf(email));
   const selectedNames = selected.map(nameOf);
   const selectedSummary =
     selectedNames.length === 0
@@ -196,25 +171,19 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
     setOpen(false);
   };
 
-  // Removing a member takes them off the channel: their device is sent back to
-  // the channel list, and the standby record a closed app left is cleared.
-  const removeMember = async (member) => {
+  // Resetting a member drops their radio off the channel and it rejoins by
+  // itself, so a stuck or hot microphone is cleared without losing them. A
+  // closed app is taken off the channel until it opens again.
+  const resetMember = async (member) => {
     const key = String(member?.email || '').toLowerCase();
     if (!key) return;
-    if (confirmRemove !== key) {
-      setConfirmRemove(key);
-      setTimeout(() => setConfirmRemove((current) => (current === key ? null : current)), 4000);
-      return;
-    }
-    setConfirmRemove(null);
-    setRemoved((prev) => [...prev, key]);
-    session.kickMember?.(key);
+    session.resetMember?.(key);
     try {
       await base44.functions.invoke('removeFromRadioChannel', { email: key });
-      toast(`${member.name} removed from ${channel.name}`);
     } catch (_) {
-      toast.error(`Could not remove ${member.name}`);
+      /* the standby record clears on its own when they rejoin */
     }
+    toast(`Resetting ${member.name} — they rejoin ${channel.name} in a moment`);
   };
 
   return (
@@ -284,7 +253,7 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
             return (
               <div
                 key={member.email}
-                className={`flex items-center gap-1 rounded-md transition-colors ${
+                className={`flex flex-col rounded-md transition-colors ${
                   talking
                     ? 'bg-emerald-500/15 text-white ring-1 ring-inset ring-emerald-400/50'
                     : picked
@@ -292,81 +261,78 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
                     : 'text-slate-300 hover:bg-white/5'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => toggle(member.email)}
-                  className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-2 text-left text-xs"
-                >
-                <span className="flex min-w-0 flex-col">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        talking
-                          ? 'animate-pulse bg-emerald-400'
-                          : onChannel
-                          ? 'bg-emerald-400'
-                          : standby
-                          ? 'bg-[#d4a843]'
-                          : elsewhere
-                          ? 'bg-amber-400'
-                          : 'bg-slate-600'
-                      }`}
-                    />
-                    {talking && <TransmitIndicator />}
-                    <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
-                      {member.name}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => toggle(member.email)}
+                    className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 pt-2 text-left text-xs ${
+                      assignmentOf(member.email) ? 'pb-0.5' : 'pb-2'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          talking
+                            ? 'animate-pulse bg-emerald-400'
+                            : onChannel
+                            ? 'bg-emerald-400'
+                            : standby
+                            ? 'bg-[#d4a843]'
+                            : elsewhere
+                            ? 'bg-amber-400'
+                            : 'bg-slate-600'
+                        }`}
+                      />
+                      {talking && <TransmitIndicator />}
+                      <span className={`truncate ${talking ? 'font-semibold text-emerald-200' : ''}`}>
+                        {member.name}
+                      </span>
                     </span>
-                  </span>
-                  {assignmentOf(member.email) && (
-                    <span className="truncate pl-3.5 text-[9px] font-medium uppercase tracking-wide text-[#d4a843]/80">
-                      {assignmentOf(member.email)}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {talking ? (
+                        <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-emerald-300">
+                          <Mic className="h-3 w-3 animate-pulse" /> Talking
+                        </span>
+                      ) : (
+                        <span
+                          className={`text-[9px] font-bold uppercase tracking-wide ${
+                            onChannel
+                              ? 'text-emerald-400'
+                              : standby
+                              ? 'text-[#d4a843]'
+                              : elsewhere
+                              ? 'text-amber-400'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {onChannel ? 'Active' : standby ? 'Standby' : elsewhere ? elsewhere : 'Offline'}
+                        </span>
+                      )}
+                      {picked && <Check className="h-3.5 w-3.5 text-[#d4a843]" />}
                     </span>
-                  )}
-                </span>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {talking ? (
-                    <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-emerald-300">
-                      <Mic className="h-3 w-3 animate-pulse" /> Talking
-                    </span>
-                  ) : (
-                    <span
-                      className={`text-[9px] font-bold uppercase tracking-wide ${
-                        onChannel
-                          ? 'text-emerald-400'
-                          : standby
-                          ? 'text-[#d4a843]'
-                          : elsewhere
-                          ? 'text-amber-400'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {onChannel ? 'Active' : standby ? 'Standby' : elsewhere ? elsewhere : 'Offline'}
-                    </span>
-                  )}
-                  {picked && <Check className="h-3.5 w-3.5 text-[#d4a843]" />}
-                </span>
-                </button>
-                {canRemove && (onChannel || standby) && (
-                  confirmRemove === String(member.email).toLowerCase() ? (
+                  </button>
+                  {canReset && (onChannel || standby) && (
                     <button
                       type="button"
-                      onClick={() => removeMember(member)}
-                      className="mr-1.5 shrink-0 rounded-full border border-red-400/60 bg-red-500/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-200"
-                      aria-label={`Confirm removing ${member.name}`}
+                      onClick={() => resetMember(member)}
+                      className="mr-1.5 shrink-0 rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-[#d4a843] hover:text-[#d4a843]"
+                      title={`Reset ${member.name} — they drop off and rejoin`}
+                      aria-label="Reset radio"
                     >
-                      Remove
+                      <RotateCcw className="h-3 w-3" />
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => removeMember(member)}
-                      className="mr-1.5 shrink-0 rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-red-400 hover:text-red-300"
-                      title={`Remove ${member.name} from this channel`}
-                      aria-label="Remove from channel"
-                    >
-                      <UserX className="h-3 w-3" />
-                    </button>
-                  )
+                  )}
+                </div>
+                {assignmentOf(member.email) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewing({ name: member.name, assignments: assignmentsOf(member.email) })
+                    }
+                    className="block w-full truncate px-2.5 pb-1.5 pl-6 text-left text-[9px] font-medium uppercase tracking-wide text-[#d4a843]/80 underline decoration-dotted underline-offset-2"
+                  >
+                    {assignmentOf(member.email)}
+                  </button>
                 )}
               </div>
             );
@@ -382,9 +348,18 @@ export default function ChannelMembers({ channel, audience = [], onSelect, liveE
         {selected.length === 0
           ? `Holding talk reaches the whole channel. Pick one or more people for a private contact — you stay on ${channel.name}.`
           : `Only ${selectedNames.join(', ')} ${
-              selectedNames.length === 1 ? 'hears' : 'hear'
-            } you. You still hear the whole channel, and they can call you back.`}
-      </p>
-    </div>
-  );
-}
+          selectedNames.length === 1 ? 'hears' : 'hear'
+          } you. You still hear the whole channel, and they can call you back.`}
+          </p>
+
+          <MemberAssignmentDialog
+          open={!!viewing}
+          onOpenChange={(next) => {
+          if (!next) setViewing(null);
+          }}
+          memberName={viewing?.name}
+          assignments={viewing?.assignments || []}
+          />
+          </div>
+          );
+          }

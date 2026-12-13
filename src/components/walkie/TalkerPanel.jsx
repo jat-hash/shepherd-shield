@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { Mic, MicOff, UserX, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { Mic, MicOff, RotateCcw, Users } from 'lucide-react';
 import TransmitIndicator from '@/components/walkie/TransmitIndicator';
+import MemberAssignmentDialog from '@/components/radio/MemberAssignmentDialog';
+import useTodayAssignments, { assignmentLabel } from '@/hooks/useTodayAssignments';
 
 export default function TalkerPanel({
   participants,
@@ -12,12 +15,13 @@ export default function TalkerPanel({
   connected,
   canControlMics = false,
   onToggleMic,
-  onKick,
+  onReset,
 }) {
   // Members whose microphone a leader has closed from this phone.
   const [mutedIds, setMutedIds] = useState([]);
-  // A removal is confirmed by a second tap, so nobody is kicked by accident.
-  const [confirmKickId, setConfirmKickId] = useState(null);
+  // The member whose assignment details are open.
+  const [viewing, setViewing] = useState(null);
+  const assignments = useTodayAssignments();
 
   // The open microphone is the exact push-to-talk state, so a headset button
   // press lights the person up immediately; voice detection is the backup.
@@ -25,6 +29,8 @@ export default function TalkerPanel({
     talkerIds.includes(participant.id) ||
     participant.speaking ||
     activeSpeakerIds.includes(participant.id);
+
+  const assignmentsOf = (email) => assignments[String(email || '').toLowerCase()] || [];
 
   const toggleMic = (email) => {
     const key = String(email || '').split('#')[0].toLowerCase();
@@ -34,17 +40,13 @@ export default function TalkerPanel({
     onToggleMic?.(key, muted);
   };
 
-  // First tap arms the removal, the second one takes the member off the channel.
-  const kick = (participant) => {
+  // Resetting a member drops their radio off the channel and it rejoins on its
+  // own, so a stuck or hot microphone is cleared without losing them.
+  const reset = (participant) => {
     const key = String(participant?.id || '').split('#')[0].toLowerCase();
     if (!key) return;
-    if (confirmKickId !== key) {
-      setConfirmKickId(key);
-      setTimeout(() => setConfirmKickId((current) => (current === key ? null : current)), 4000);
-      return;
-    }
-    setConfirmKickId(null);
-    onKick?.(key);
+    onReset?.(key);
+    toast(`Resetting ${participant.name} — they rejoin in a moment`);
   };
 
   return (
@@ -100,6 +102,7 @@ export default function TalkerPanel({
         {participants.map((participant) => {
           const speaking = isTalking(participant);
           const muted = mutedIds.includes(String(participant.id).toLowerCase());
+          const posted = assignmentLabel(assignmentsOf(participant.id));
           return (
             <div
               key={participant.id}
@@ -107,16 +110,29 @@ export default function TalkerPanel({
                 speaking ? 'bg-emerald-500/15 ring-1 ring-emerald-400/40' : 'bg-[#0a1128]/60'
               }`}
             >
-              <span className="flex min-w-0 items-center gap-1.5">
-                {speaking && <TransmitIndicator />}
-                <span
-                  className={`truncate text-xs ${
-                    speaking ? 'font-semibold text-emerald-200' : 'text-slate-300'
-                  }`}
-                >
-                  {participant.name}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {speaking && <TransmitIndicator />}
+                  <span
+                    className={`truncate text-xs ${
+                      speaking ? 'font-semibold text-emerald-200' : 'text-slate-300'
+                    }`}
+                  >
+                    {participant.name}
+                  </span>
                 </span>
-              </span>
+                {posted && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewing({ name: participant.name, assignments: assignmentsOf(participant.id) })
+                    }
+                    className="truncate text-left text-[9px] font-medium uppercase tracking-wide text-[#d4a843]/80 underline decoration-dotted underline-offset-2"
+                  >
+                    {posted}
+                  </button>
+                )}
+              </div>
               <span className="flex shrink-0 items-center gap-1.5">
                 {speaking && <Mic className="h-3.5 w-3.5 animate-pulse text-emerald-300" />}
                 {canControlMics && (
@@ -135,32 +151,30 @@ export default function TalkerPanel({
                   </button>
                 )}
                 {canControlMics && (
-                  confirmKickId === String(participant.id).toLowerCase() ? (
-                    <button
-                      type="button"
-                      onClick={() => kick(participant)}
-                      className="rounded-full border border-red-400/60 bg-red-500/25 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-200"
-                      aria-label={`Confirm removing ${participant.name}`}
-                    >
-                      Kick
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => kick(participant)}
-                      className="rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-red-400 hover:text-red-300"
-                      title={`Remove ${participant.name} from this channel`}
-                      aria-label="Remove from channel"
-                    >
-                      <UserX className="h-3.5 w-3.5" />
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => reset(participant)}
+                    className="rounded-full border border-white/15 bg-white/5 p-1 text-slate-400 transition-colors hover:border-[#d4a843] hover:text-[#d4a843]"
+                    title={`Reset ${participant.name}'s radio — they drop off and rejoin`}
+                    aria-label="Reset radio"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
                 )}
               </span>
             </div>
           );
         })}
       </div>
+
+      <MemberAssignmentDialog
+        open={!!viewing}
+        onOpenChange={(next) => {
+          if (!next) setViewing(null);
+        }}
+        memberName={viewing?.name}
+        assignments={viewing?.assignments || []}
+      />
     </div>
   );
 }

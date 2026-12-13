@@ -887,6 +887,23 @@ export default function useTalkSession(channelId, options = {}) {
           return;
         }
 
+        // A leader resetting this device's radio: the channel drops and reopens
+        // on its own, so the member stays on it with a clean microphone.
+        if (topic === 'radio-reset') {
+          const target = String(message?.target_email || '').split('#')[0].toLowerCase();
+          if (!selfEmail || target !== selfEmail) return;
+          transmittingRef.current = false;
+          setTransmitting(false);
+          stopAnnounceLoop();
+          setMicLocked(null);
+          const warm = warmMicRef.current;
+          if (warm?.publication) {
+            warm.publication.mute().catch(() => {});
+          }
+          setSessionKey((key) => key + 1);
+          return;
+        }
+
         if (topic !== 'radio-audience') return;
         // No target (or 'everyone') is the whole channel; otherwise the member
         // addressed this transmission at one or more specific people.
@@ -1317,6 +1334,26 @@ export default function useTalkSession(channelId, options = {}) {
     }
   }, []);
 
+  // A leader resets a member's radio: that device drops off the channel and
+  // rejoins it by itself, which clears a stuck or hot microphone without
+  // leaving the member off the channel.
+  const resetMember = useCallback(async (email) => {
+    const room = roomRef.current;
+    const target = String(email || '').split('#')[0].toLowerCase();
+    if (!room || !target) return false;
+    try {
+      await room.localParticipant.publishData(
+        new TextEncoder().encode(
+          JSON.stringify({ target_email: target, by: 'A team leader' })
+        ),
+        { reliable: true, topic: 'radio-reset' }
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
   const stopTransmitting = useCallback(async () => {
     if (!transmittingRef.current) return;
     transmittingRef.current = false;
@@ -1412,6 +1449,7 @@ export default function useTalkSession(channelId, options = {}) {
     micLocked,
     setMemberMic,
     kickMember,
+    resetMember,
     setAudience,
     setVolume,
     micBoost,
