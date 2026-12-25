@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.RemoteViews
 import org.json.JSONObject
 
@@ -23,18 +24,37 @@ class RadioWidgetProvider : AppWidgetProvider() {
         /** Called by the web bridge and by RadioTalkService. */
         fun publishState(context: Context, json: String) {
             val parsed = runCatching { JSONObject(json) }.getOrNull() ?: return
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val wasLive = prefs.getBoolean("keepLive", false)
+            val live = if (parsed.has("keepLive")) parsed.optBoolean("keepLive") else wasLive
+            val token = parsed.optString("livekitToken", "").takeIf { it.isNotBlank() }
+            val tokenChanged = token != null && token != prefs.getString("livekitToken", null)
+            prefs.edit().apply {
                 parsed.optString("channelName", "").takeIf { it.isNotBlank() }?.let { putString("channelName", it) }
                 parsed.optString("channelId", "").takeIf { it.isNotBlank() }?.let { putString("channelId", it) }
                 parsed.optString("status", "").takeIf { it.isNotBlank() }?.let { putString("status", it) }
                 parsed.optString("talkers", "").let { putString("talkers", it) }
                 parsed.optString("livekitUrl", "").takeIf { it.isNotBlank() }?.let { putString("livekitUrl", it) }
-                parsed.optString("livekitToken", "").takeIf { it.isNotBlank() }?.let { putString("livekitToken", it) }
+                token?.let { putString("livekitToken", it) }
                 parsed.optString("room", "").takeIf { it.isNotBlank() }?.let { putString("room", it) }
                 if (parsed.has("talking")) putBoolean("talking", parsed.optBoolean("talking"))
+                if (parsed.has("keepLive")) putBoolean("keepLive", live)
                 apply()
             }
+            // Keep the radio connected while the app is hidden or closed.
+            if (live && (live != wasLive || tokenChanged)) setLive(context, true)
+            else if (!live && wasLive) setLive(context, false)
             render(context)
+        }
+
+        private fun setLive(context: Context, live: Boolean) {
+            val intent = Intent(context, RadioTalkService::class.java)
+                .setAction(if (live) RadioTalkService.ACTION_LIVE else RadioTalkService.ACTION_RELEASE)
+            if (live && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         }
 
         /** Pushes live status from the foreground service. */

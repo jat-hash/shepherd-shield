@@ -33,6 +33,10 @@ class RadioTalkService : Service() {
     companion object {
         const val ACTION_START = "com.shepherdshield.app.action.TALK_START"
         const val ACTION_STOP = "com.shepherdshield.app.action.TALK_STOP"
+        // Keeps the radio connected (listening) with the app hidden or closed.
+        const val ACTION_LIVE = "com.shepherdshield.app.action.TALK_LIVE"
+        // The app is back in front: the web session takes the radio over again.
+        const val ACTION_RELEASE = "com.shepherdshield.app.action.TALK_RELEASE"
         private const val CHANNEL_ID = "shepherd_radio_talk"
         private const val NOTIFICATION_ID = 4401
         private const val PREFS = "shepherd_widget"
@@ -42,6 +46,8 @@ class RadioTalkService : Service() {
     private var room: Room? = null
     private var pollJob: Job? = null
     private var connected = false
+    private var connectedToken: String? = null
+    private var liveMode = false
     private var transmitting = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -50,8 +56,50 @@ class RadioTalkService : Service() {
         when (intent?.action) {
             ACTION_START -> startTalk()
             ACTION_STOP -> stopTalk()
+            ACTION_LIVE -> startLive()
+            ACTION_RELEASE -> releaseLive()
         }
         return START_NOT_STICKY
+    }
+
+    /** Keeps the radio connected with the app closed, listening only. */
+    private fun startLive() {
+        startInForeground("Radio live")
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val url = prefs.getString("livekitUrl", null)
+        val token = prefs.getString("livekitToken", null)
+        if (url.isNullOrBlank() || token.isNullOrBlank()) {
+            fail("Open Shepherd Shield to sign in to the radio")
+            return
+        }
+        liveMode = true
+        scope.launch {
+            try {
+                val activeRoom = room ?: LiveKit.create(applicationContext).also { room = it }
+                if (!connected || connectedToken != token) {
+                    if (connected) runCatching { activeRoom.disconnect() }
+                    activeRoom.connect(url, token)
+                    connected = true
+                    connectedToken = token
+                    runCatching { activeRoom.localParticipant.setMicrophoneEnabled(false) }
+                }
+                updateWidget(if (connected) "Connected" else "Offline", talking = transmitting)
+                watchTalkers(activeRoom)
+            } catch (error: Exception) {
+                connected = false
+                fail("Radio unavailable — tap to open")
+            }
+        }
+    }
+
+    /** The app is in front again: the web session takes the radio over. */
+    private fun releaseLive() {
+        liveMode = false
+        if (transmitting) return
+        scope.launch {
+            runCatching { room?.localParticipant?.setMicrophoneEnabled(false) }
+            stopSelf()
+        }
     }
 
     private fun startTalk() {
@@ -73,6 +121,7 @@ class RadioTalkService : Service() {
                 if (!connected) {
                     activeRoom.connect(url, token)
                     connected = true
+                    connectedToken = token
                 }
                 activeRoom.localParticipant.setMicrophoneEnabled(true)
                 updateWidget("Connected", talking = true)
@@ -89,9 +138,9 @@ class RadioTalkService : Service() {
         scope.launch {
             runCatching { room?.localParticipant?.setMicrophoneEnabled(false) }
             updateWidget(if (connected) "Connected" else "Offline", talking = false)
-            // The web app republishes status the moment it is back in front, so
-            // the service steps aside to save battery between transmissions.
-            stopSelf()
+            // While the app is closed the radio stays live between transmissions;
+            // otherwise the service steps aside and the web app takes over.
+            if (!liveMode) stopSelf()
         }
     }
 
@@ -123,13 +172,15 @@ class RadioTalkService : Service() {
     private fun fail(reason: String) {
         transmitting = false
         connected = false
+        connectedToken = null
+        liveMode = false
         RadioWidgetProvider.publishRuntimeState(this, "Offline", "", false)
         notificationManager()?.notify(NOTIFICATION_ID, buildNotification(reason))
         stopSelf()
     }
 
-    private fun startInForeground() {
-        val notification = buildNotification("Radio ready")
+    private fun startInForeground(text: String = "Radio ready") {
+        val notification = buildNotification(text)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -179,6 +230,9 @@ class RadioTalkService : Service() {
 
     override fun onDestroy() {
         pollJob?.cancel()
+        connected = false
+        connectedToken = null
+        liveMode = false
         scope.launch { runCatching { room?.disconnect() } }
         super.onDestroy()
     }

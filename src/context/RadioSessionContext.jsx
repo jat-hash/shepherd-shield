@@ -6,6 +6,7 @@ import useTalkSession, { TALK_STATUS, isPriorityChannelType } from '@/hooks/useT
 import useBluetoothPtt from '@/hooks/useBluetoothPtt';
 import useRadioStandby from '@/hooks/useRadioStandby';
 import useCheckInStatus from '@/hooks/useCheckInStatus';
+import { hasNativeWidget } from '@/lib/nativeWidgetBridge';
 
 const RadioSessionContext = createContext(null);
 
@@ -136,7 +137,21 @@ export function RadioSessionProvider({ children }) {
     [activeChannel?.name]
   );
 
-  const session = useTalkSession(radioAllowed ? channelId : null, {
+  const [pageHidden, setPageHidden] = useState(
+    () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  );
+  useEffect(() => {
+    const onVisibility = () => setPageHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  // In the Android shell the native radio service keeps the channel connected
+  // while the app is hidden or closed, so the web session stands down instead of
+  // playing the same voices twice.
+  const handoff = hasNativeWidget() && pageHidden && radioAllowed && !!channelId;
+
+  const session = useTalkSession(handoff ? null : radioAllowed ? channelId : null, {
     audiencePersistent: true,
     priority: priorityChannel,
     onKicked: handleKicked,
@@ -201,6 +216,7 @@ export function RadioSessionProvider({ children }) {
     refreshChannels: loadChannels,
     session,
     radioReady,
+    radioAllowed,
     checkInRequired,
     headset,
     speakingEmails,
