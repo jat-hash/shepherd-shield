@@ -41,8 +41,7 @@ const INPUT_KEY = 'shepherd-radio-input';
 const AUDIO_PRESET = { maxBitrate: 20000, dtx: true, red: true };
 
 // Command and emergency channels take priority over ordinary traffic: their
-// voice is played at full volume whatever the volume setting, and their
-// microphone is sent with extra redundancy so it survives a weak connection.
+// voice is sent with extra redundancy so it survives a weak connection.
 const PRIORITY_CHANNEL_TYPES = new Set(['emergency', 'supervisors', 'management']);
 export const isPriorityChannelType = (type) =>
   PRIORITY_CHANNEL_TYPES.has(String(type || '').trim().toLowerCase());
@@ -550,11 +549,10 @@ export default function useTalkSession(channelId, options = {}) {
       const ownSession =
         !!selfEmail && String(participant.identity || '').split('#')[0].toLowerCase() === selfEmail;
       const silenced = ownSession || mutedRef.current.has(participant.identity);
-      // A command or emergency channel is heard at full volume even when the
-      // volume slider is turned down: a weak transmission still comes through.
-      const level = priorityRef.current ? Math.max(value, 1) : value;
+      // Every channel follows the volume slider, so it can be turned all the
+      // way down (or muted) even on command and emergency channels.
       try {
-        participant.setVolume(silenced ? 0 : level);
+        participant.setVolume(silenced ? 0 : value);
       } catch (_) {
         /* participant may already be gone */
       }

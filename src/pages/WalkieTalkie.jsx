@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Link } from 'react-router-dom';
-import { Mic, MicOff, Settings2, Siren, Smartphone, UserX, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Settings2, Siren, Smartphone, UserX, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 import { TALK_STATUS, TALK_TRANSPORT } from '@/hooks/useTalkSession';
 import { useRadioSession } from '@/context/RadioSessionContext';
@@ -34,6 +34,8 @@ export default function WalkieTalkie() {
   } = useRadioSession();
   const [micState, setMicState] = useState('unknown');
   const [volume, setVolume] = useState(1);
+  // Remembered so the mute button can restore the previous level.
+  const lastVolumeRef = useRef(1);
   const [emergency, setEmergency] = useState(null);
   const [managerOpen, setManagerOpen] = useState(false);
 
@@ -110,6 +112,14 @@ export default function WalkieTalkie() {
 
   const handleVolume = (value) => {
     const next = value[0] / 100;
+    if (next > 0) lastVolumeRef.current = next;
+    setVolume(next);
+    session.setVolume(next);
+  };
+
+  // Silences the radio on every channel, including Emergency.
+  const toggleMute = () => {
+    const next = volume > 0 ? 0 : lastVolumeRef.current || 1;
     setVolume(next);
     session.setVolume(next);
   };
@@ -335,7 +345,19 @@ export default function WalkieTalkie() {
 
         <div className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-3">
           <div className="flex items-center gap-3">
-            <Volume2 className="h-4 w-4 text-slate-400" />
+            <button
+              type="button"
+              onClick={toggleMute}
+              className={`rounded-full p-1.5 transition-colors ${
+                volume > 0
+                  ? 'text-slate-400 hover:text-[#d4a843]'
+                  : 'bg-red-500/20 text-red-300'
+              }`}
+              title={volume > 0 ? 'Mute radio' : 'Unmute radio'}
+              aria-label={volume > 0 ? 'Mute radio' : 'Unmute radio'}
+            >
+              {volume > 0 ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
             <Slider value={[Math.round(volume * 100)]} onValueChange={handleVolume} max={100} step={5} />
             <span className="w-9 text-right text-[11px] text-slate-400">{Math.round(volume * 100)}%</span>
           </div>
