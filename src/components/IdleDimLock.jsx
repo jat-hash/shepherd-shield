@@ -3,7 +3,7 @@ import { Sun } from "lucide-react";
 
 // After this long with no touch or key press the screen dims and stops taking
 // stray taps. The screen itself stays on (WakeLock), only the touch layer locks.
-const IDLE_MS = 60 * 1000;
+const IDLE_MS = 15 * 1000;
 
 export default function IdleDimLock() {
   const [locked, setLocked] = useState(false);
