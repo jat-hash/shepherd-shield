@@ -93,6 +93,7 @@ import DirectLink from './pages/DirectLink';
 import MinimizedAppBar from '@/components/MinimizedAppBar';
 import PWAInstaller from '@/components/PWAInstaller';
 import WakeLock from '@/components/WakeLock';
+import IdleDimLock from '@/components/IdleDimLock';
 import PocketMode from '@/components/PocketMode';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
 import OfflineShell from '@/components/OfflineShell';
@@ -202,6 +203,9 @@ const AuthenticatedApp = () => {
           <MinimizedAppBar>
           <ErrorBoundary>
             <WakeLock />
+          </ErrorBoundary>
+          <ErrorBoundary>
+            <IdleDimLock />
           </ErrorBoundary>
           <ErrorBoundary>
             <ServiceWorkerRegister />

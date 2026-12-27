@@ -21,6 +21,10 @@ class MainActivity : BridgeActivity() {
         // channel, connection status or talkers change.
         bridge.webView.addJavascriptInterface(WidgetBridge(), "ShepherdWidget")
 
+        // Keep the screen on while the app is open (the web wake lock is not
+        // available inside an Android WebView).
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
         requestRadioPermissions()
         openRequestedRoute(intent?.getStringExtra("route"))
     }
