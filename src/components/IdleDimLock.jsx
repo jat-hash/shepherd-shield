@@ -1,25 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { Sun } from "lucide-react";
+import { useRadioSession } from "@/context/RadioSessionContext";
 
 // After this long with no touch or key press the screen dims and stops taking
 // stray taps. The screen itself stays on (WakeLock), only the touch layer locks.
-const IDLE_MS = 15 * 1000;
+const IDLE_MS = 60 * 1000;
 
 export default function IdleDimLock() {
   const [locked, setLocked] = useState(false);
   const lockedRef = useRef(false);
   const timerRef = useRef(null);
   const armRef = useRef(() => {});
+  const { radioReady } = useRadioSession();
+  const radioRunningRef = useRef(false);
+  radioRunningRef.current = !!radioReady;
 
   useEffect(() => {
     lockedRef.current = locked;
   }, [locked]);
 
+  // While the radio is live the screen stays awake: no dim, and if it was
+  // already dimmed when the radio came up, wake it straight away.
+  useEffect(() => {
+    if (radioReady) {
+      clearTimeout(timerRef.current);
+      setLocked(false);
+      lockedRef.current = false;
+    } else {
+      armRef.current();
+    }
+  }, [radioReady]);
+
   useEffect(() => {
     const arm = () => {
       clearTimeout(timerRef.current);
+      if (radioRunningRef.current) return;
       timerRef.current = setTimeout(() => {
-        if (document.visibilityState === "visible") setLocked(true);
+        if (document.visibilityState === "visible" && !radioRunningRef.current) {
+          setLocked(true);
+        }
       }, IDLE_MS);
     };
     armRef.current = arm;
