@@ -98,11 +98,16 @@ export default async function (req: Request): Promise<Response> {
     const extra = overdue.length - listed.length;
     const body = `${overdue.length} item${overdue.length === 1 ? '' : 's'} past its service date: ${listed.join(', ')}${extra > 0 ? ` and ${extra} more` : ''}. Open Equipment → Service Log and run the checklist.`;
 
+    // Maintenance alerts go to Wilbert Ryan and every admin only.
+    const RYAN_EMAIL = 'wilbert.ryan@gmail.com';
     const users = await base44.asServiceRole.entities.User.list();
-    const recipients = users
-      .filter((u: any) => ['admin', 'user'].includes(String(u.role || '').trim().toLowerCase()))
-      .map((u: any) => u.email)
-      .filter(Boolean);
+    const recipientSet = new Set<string>([RYAN_EMAIL]);
+    for (const u of users || []) {
+      if (String(u.role || '').trim().toLowerCase() === 'admin' && u.email) {
+        recipientSet.add(String(u.email).toLowerCase());
+      }
+    }
+    const recipients = Array.from(recipientSet);
 
     if (recipients.length === 0) {
       return Response.json({ success: false, skipped: 'no_recipients', overdue_count: overdue.length });

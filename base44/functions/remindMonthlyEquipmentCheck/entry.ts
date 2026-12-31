@@ -33,23 +33,37 @@ export default async function (req: Request): Promise<Response> {
         ? `All ${equipment.length} items are already checked this month.`
         : `${pending.length} of ${equipment.length} items need the monthly check — batteries, condition, and supplies.`;
 
-    await base44.asServiceRole.entities.Notification.create({
-      user_email: RYAN_EMAIL,
-      title: TITLE,
-      message: body,
-      type: 'general',
-      read: false,
-    }).catch((e: Error) => console.log('Notification create skipped:', e.message));
+    // Maintenance reminders go to Wilbert Ryan and every admin only.
+    const users = await base44.asServiceRole.entities.User.list();
+    const recipientSet = new Set<string>([RYAN_EMAIL]);
+    for (const u of users || []) {
+      if (String(u.role || '').trim().toLowerCase() === 'admin' && u.email) {
+        recipientSet.add(String(u.email).toLowerCase());
+      }
+    }
+    const recipients = Array.from(recipientSet);
 
-    await base44.asServiceRole.functions.invoke('sendDualPush', {
-      recipient_email: RYAN_EMAIL,
-      title: TITLE,
-      body,
-      notification_type: 'general',
-      click_url: '/EquipmentInventory',
-    }).catch((e: Error) => console.log('Push skipped:', e.message));
+    await base44.asServiceRole.entities.Notification.bulkCreate(
+      recipients.map((email) => ({
+        user_email: email,
+        title: TITLE,
+        message: body,
+        type: 'general',
+        read: false,
+      }))
+    ).catch((e: Error) => console.log('Notification create skipped:', e.message));
 
-    console.log(`Monthly equipment reminder sent to ${RYAN_EMAIL} (${pending.length} pending of ${equipment.length})`);
+    for (const email of recipients) {
+      await base44.asServiceRole.functions.invoke('sendDualPush', {
+        recipient_email: email,
+        title: TITLE,
+        body,
+        notification_type: 'general',
+        click_url: '/EquipmentInventory',
+      }).catch((e: Error) => console.log('Push skipped:', e.message));
+    }
+
+    console.log(`Monthly equipment reminder sent to ${recipients.join(', ')} (${pending.length} pending of ${equipment.length})`);
 
     return Response.json({
       success: true,

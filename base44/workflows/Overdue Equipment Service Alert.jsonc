@@ -1,6 +1,6 @@
 {
   "name": "Overdue Equipment Service Alert",
-  "description": "Every morning, alerts the security team when radio or medical equipment has passed its service due date.",
+  "description": "Every morning, alerts Wilbert Ryan and admins when radio or medical equipment has passed its service due date.",
   "trigger": {
     "condition": null,
     "config": {

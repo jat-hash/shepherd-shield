@@ -1,6 +1,6 @@
 {
   "name": "Monthly Equipment Check Reminder",
-  "description": "Sends Ryan a reminder on the 1st of each month to run the monthly equipment maintenance checklist.",
+  "description": "Sends Wilbert Ryan and admins a reminder on the 1st of each month to run the monthly equipment maintenance checklist.",
   "trigger": {
     "condition": null,
     "config": {
